@@ -1,0 +1,85 @@
+
+.ver-badge {
+  font: 600 clamp(12px, .9vw, 17px)/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--blue);
+  border: 1px solid #355880;
+  background: #172334;
+  border-radius: 999px;
+  padding: .28em .72em;
+  white-space: nowrap;
+}
+.sync-pill {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  min-height: 44px;
+  padding: .48em 1.05em;
+  font-size: clamp(15px, 1.08vw, 24px);
+  white-space: nowrap;
+}
+.sync-pill.linked {
+  border-color: rgba(111, 227, 168, 0.45);
+  color: #8bf0bd;
+}
+.sync-pill.busy {
+  border-color: rgba(129, 191, 255, 0.55);
+  color: var(--blue);
+}
+.sync-panel {
+  max-width: 920px;
+  padding: 2vh 0;
+}
+.sync-panel h1 {
+  margin-bottom: .35em;
+}
+.sync-panel p {
+  color: var(--muted);
+  font-size: clamp(17px, 1.35vw, 28px);
+  line-height: 1.5;
+  margin: .4em 0 1.2em;
+}
+.sync-grid {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 -8px 24px;
+}
+.sync-card {
+  flex: 1 1 220px;
+  margin: 8px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: #1a1e23;
+  border: 1px solid var(--line);
+}
+.sync-card dt {
+  color: var(--muted);
+  font-size: clamp(13px, 1vw, 18px);
+  margin-bottom: 6px;
+}
+.sync-card dd {
+  font-size: clamp(17px, 1.3vw, 24px);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.sync-actions > button {
+  margin-right: 14px;
+  margin-bottom: 12px;
+}
+.sync-actions > .primary {
+  margin-top: 0;
+}
+.danger-btn {
+  border-color: rgba(255, 118, 118, 0.45);
+  color: #ff9f9f;
+}
+.pair-sub {
+  margin-top: 1em;
+  color: var(--blue);
+  font-size: clamp(15px, 1.2vw, 24px);
+}

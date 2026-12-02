@@ -1,0 +1,16 @@
+{
+  "buildCommand": "node tools/build_public.mjs",
+  "outputDirectory": "public",
+  "redirects": [{"source": "/edgeone.json", "destination": "/", "statusCode": 302}],
+  "cloudFunctions": {"nodejs": {"maxDuration": 120}},
+  "schedules": [
+    {
+      "name": "daily-psn-trophy-catalog",
+      "cron": "30 11 * * *",
+      "timezone": "Asia/Shanghai",
+      "path": "/api/cron/trophy-catalog",
+      "method": "POST",
+      "payload": {"ticket": ""}
+    }
+  ]
+}

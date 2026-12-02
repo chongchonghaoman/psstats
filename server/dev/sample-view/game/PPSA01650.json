@@ -1,0 +1,44 @@
+{
+  "schema": "ps5stats.view/1",
+  "generatedAt": "2026-12-01T08:30:00.000Z",
+  "titleId": "PPSA01650",
+  "name": "ASTRO's PLAYROOM",
+  "platform": "ps5",
+  "icon": null,
+  "playtimeSec": 25920,
+  "lastPlayed": "2026-11-28T12:15:00.000Z",
+  "npwr": "NPWR20842_00",
+  "trophyOnly": false,
+  "dailyPlaytime": [
+    { "date": "2026-11-20", "seconds": 3600 },
+    { "date": "2026-11-21", "seconds": 0 },
+    { "date": "2026-11-22", "seconds": 5400 },
+    { "date": "2026-11-23", "seconds": 0 },
+    { "date": "2026-11-24", "seconds": 0 },
+    { "date": "2026-11-25", "seconds": 4200 },
+    { "date": "2026-11-26", "seconds": 2700 },
+    { "date": "2026-11-27", "seconds": 0 },
+    { "date": "2026-11-28", "seconds": 4800 }
+  ],
+  "sessions": [
+    { "start": "2026-11-28T10:55:00.000Z", "end": "2026-11-28T12:15:00.000Z", "durationSec": 4800, "event": "ApplicationSessionEnd", "crash": false },
+    { "start": "2026-11-26T11:00:00.000Z", "end": "2026-11-26T11:45:00.000Z", "durationSec": 2700, "event": "ApplicationSessionEnd", "crash": false }
+  ],
+  "trophies": {
+    "supported": true,
+    "note": null,
+    "setName": "ASTRO's PLAYROOM",
+    "setIcon": null,
+    "earned": 13,
+    "total": 46,
+    "progress": 28,
+    "counts": { "platinum": 0, "gold": 2, "silver": 5, "bronze": 6 },
+    "list": [
+      { "id": 0, "grade": "platinum", "name": "你已做完一切", "detail": "找到游戏内的所有奖杯。", "hidden": false, "groupId": "000", "earned": false, "earnedAt": null, "icon": null },
+      { "id": 1, "grade": "gold", "name": "向经典致敬", "detail": "集齐 PlayStation 实验室全部神器。", "hidden": false, "groupId": "000", "earned": true, "earnedAt": "2026-11-28T12:02:00.000Z", "icon": null },
+      { "id": 2, "grade": "silver", "name": "情感羁绊", "detail": "在广场拍下小机器人的合照。", "hidden": false, "groupId": "000", "earned": true, "earnedAt": "2026-11-25T13:18:00.000Z", "icon": null },
+      { "id": 3, "grade": "bronze", "name": "不该显示的剧透", "detail": "这段名称不应在未获得时显示。", "hidden": true, "groupId": "000", "earned": false, "earnedAt": null, "icon": null }
+    ],
+    "debugKeys": { "conf": ["trophyId", "grade", "hidden", "groupId"], "meta": ["trophyId", "name", "detail"] }
+  }
+}

@@ -1,0 +1,126 @@
+/* Measurements follow the app content inside the publisher's iPhone frames. */
+:root[data-theme="playstation"] {
+  --page-width: 590px;
+  --gutter: clamp(18px, 6.2vw, 32px);
+  --ink: #171717;
+  --dim: #646466;
+  --blue: #0069b7;
+  --button: #006bc8;
+  --sep: #e7e7e7;
+  --shadow: 0 3px 5px rgb(0 0 0 / .12), 0 0 3px rgb(0 0 0 / .05);
+  font-family: "SST", "Segoe UI", "Helvetica Neue", Roboto, Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
+  overflow-x: clip;
+}
+[data-theme="playstation"] .ps-page {
+  padding-block: max(23px,env(safe-area-inset-top)) calc(104px + env(safe-area-inset-bottom));
+  overflow-x: visible;
+}
+[data-theme="playstation"] body, [data-theme="playstation"] .app-shell { overflow-x: clip; }
+[data-theme="playstation"] .ps-playerbar { background: #fff; border: 0; }
+[data-theme="playstation"] .ps-playerbar.scrolled { box-shadow: 0 1px 5px #0001; }
+[data-theme="playstation"] .ps-playerbar::before { display: none; }
+.ps-playerbar .bar-inner { justify-content: space-between; height: 73px; padding-block: 10px; }
+.ps-player { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; color: var(--ink); font-size: 15px; font-weight: 600; }
+.ps-player .avatar { width: 43px; height: 43px; }
+.ps-playerbar .bar-tools { gap: 4px; }
+[data-theme="playstation"] .icon-button { width: 44px; height: 44px; color: var(--blue); background: transparent; }
+.ps-playerbar .bar-tools .ui-icon { width: 20px; height: 20px; }
+[data-theme="playstation"] .primary-nav {
+  position: fixed; inset: auto 0 0; z-index: 30; margin-inline: auto;
+  width: min(100%,calc(var(--page-width) + 2 * var(--gutter)));
+  display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 3px;
+  padding: 6px max(9px,env(safe-area-inset-right)) max(7px,env(safe-area-inset-bottom)) max(9px,env(safe-area-inset-left));
+  background: #fff; border: none; box-shadow: 0 -3px 14px rgb(0 0 0 / .07);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+[data-theme="playstation"] .primary-nav .nav-item {
+  min-height: 54px; padding: 5px 0; gap: 2px; flex-direction: column;
+  color: #666; font-size: 10.5px; font-weight: 600; line-height: 1.2; border-radius: 7px;
+}
+[data-theme="playstation"] .primary-nav .nav-item.active { background: #ebebeb; color: #080808; }
+[data-theme="playstation"] .primary-nav .nav-icon { min-width: 0; height: 29px; }
+[data-theme="playstation"] .primary-nav .nav-icon { position: relative; }
+.ps-tab-count { position: absolute; inset-inline-end: -9px; bottom: 0; padding: 1px 4px; min-width: 16px; border-radius: 12px; background: #00cc79; color: #121212; font-size: 10px; }
+[data-theme="playstation"] .primary-nav .nav-icon svg { width: 25px; height: 25px; }
+[data-theme="playstation"] .primary-nav [data-icon="store"] { width: 26px; height: 26px; }
+[data-theme="playstation"] .page-heading,
+[data-theme="playstation"] .section-heading { min-height: 0; margin: 0 0 14px; align-items: center; }
+[data-theme="playstation"] .page-heading h1,
+[data-theme="playstation"] .friends-header h1 { font-size: 29px; font-weight: 350; letter-spacing: -.025em; }
+[data-theme="playstation"] .section-heading h2,
+[data-theme="playstation"] .ps-play-feed .page-heading h1 { font-size: 18px; font-weight: 400; letter-spacing: -.015em; }
+[data-theme="playstation"] .section-heading .text-link { min-height: 28px; font-size: 13px; }
+[data-theme="playstation"] .page-play.ps-page { padding-top: 7px; }
+.ps-play-feed { display: grid; grid-template-columns: minmax(0,1fr); gap: 26px; }
+.ps-play-feed > section { min-width: 0; }
+.ps-friends-card { display: flex; align-items: center; gap: 12px; min-height: 72px; padding: 12px 16px; border-radius: 10px; box-shadow: var(--shadow); }
+.ps-friends-card > .ui-icon { margin-inline-start: auto; color: #888; }
+.ps-friend-faces { display: flex; padding-inline-start: 5px; }
+.ps-friend-faces .friends-avatar { width: 34px; height: 34px; margin-inline-start: -5px; border: 2px solid white; }
+.ps-game-rail { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 100%; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: -4px -6px -8px; padding: 4px 6px 8px; scroll-padding-inline: 6px; }
+.ps-game-rail::-webkit-scrollbar { display: none; }
+.ps-game-rail > article { scroll-snap-align: start; }
+[data-theme="playstation"] .recent-card {
+  border: 0; border-radius: 10px; background: white; box-shadow: var(--shadow);
+}
+[data-theme="playstation"] .recent-game { padding: 18px 18px 15px; min-height: 130px; gap: 15px; }
+[data-theme="playstation"] .recent-cover { width: clamp(82px, 27vw, 115px); border-radius: 5px; box-shadow: none; }
+[data-theme="playstation"] .cover-fallback { color: #727984; background: linear-gradient(145deg,#ecedf0,#dce0e6); }
+[data-theme="playstation"] .recent-info :is(h1,h2) { margin: 3px 0 10px; font-size: clamp(16px, 4.4vw, 22px); font-weight: 400; letter-spacing: -.018em; }
+[data-theme="playstation"] .platform {
+  padding: 1px 5px; border-radius: 4px; background: #111; color: white;
+  font: 650 10px/1.4 "Segoe UI", Arial, sans-serif; letter-spacing: .01em;
+}
+[data-theme="playstation"] .platform.ps4 { border: none; }
+[data-theme="playstation"] .platform.ps5-badge { background: none; padding: 0; }
+.ps5-badge img { display: block; width: auto; height: 15px; }
+[data-theme="playstation"] .game-stats {
+  display: grid; grid-template-columns: minmax(0,max-content) minmax(0,1fr);
+  column-gap: clamp(8px,3vw,17px); overflow-wrap: anywhere;
+}
+[data-theme="playstation"] .game-stats dt { font-size: 11px; line-height: 1.4; color: #5d5d5d; }
+[data-theme="playstation"] .game-stats dd { font-size: 14px; font-weight: 650; line-height: 1.4; gap: 5px; }
+[data-theme="playstation"] .game-stats dd .ui-icon { width: 13px; height: 13px; }
+[data-theme="playstation"] .trophy-foot { margin: 0 18px; padding: 10px 2px 12px; min-height: 70px; gap: 13px; }
+[data-theme="playstation"] .cup-label { gap: 5px; font-size: 16px; font-weight: 400; line-height: 1.25; }
+[data-theme="playstation"] .grades { gap: 10px; }
+[data-theme="playstation"] .grade { gap: 3px; font-size: 12px; }
+[data-theme="playstation"] .trophy-foot > .ui-icon { color: #999; width: 12px; height: 16px; }
+[data-theme="playstation"] .summary-grid { grid-template-columns: minmax(0,1fr); }
+[data-theme="playstation"] .back-link { font-size: 14px; min-height: 38px; margin-bottom: 8px; }
+[data-theme="playstation"] .ps-game-banner {
+  display: block; width: calc(100% + 2 * var(--gutter)); margin: 0 calc(-1 * var(--gutter)) 18px;
+  aspect-ratio: 2.08; object-fit: cover; max-height: 250px;
+}
+[data-theme="playstation"] .game-detail { position: relative; }
+[data-theme="playstation"] .game-detail:has(.ps-game-banner) > .back-link {
+  position: absolute; z-index: 1; top: 10px; inset-inline-start: -9px; margin: 0;
+  padding-inline: 8px 12px; min-height: 36px; border-radius: 20px; color: #111;
+  background: rgb(255 255 255 / .94); box-shadow: 0 1px 5px #0002;
+}
+[data-theme="playstation"] .ps-page:has(.ps-game-banner) { padding-top: env(safe-area-inset-top); }
+[data-theme="playstation"] .detail-nav,
+[data-theme="playstation"] .segments,
+[data-theme="playstation"] .friends-tabs { display: inline-flex; width: fit-content; max-width: 100%; min-width: 0; padding: 4px; gap: 0; border: 0; border-radius: 24px; background: #eff0f2; }
+[data-theme="playstation"] .detail-nav { margin: 23px 0 22px; }
+[data-theme="playstation"] :is(.segments button,.detail-nav a,.friends-tabs button,.friends-tabs a) { display: inline-flex; justify-content: center; align-items: center; gap: 4px; min-height: 32px; min-width: 0; padding-inline: 13px; border: 0; border-radius: 22px; font-weight: 600; color: #161616; font-size: 13px; }
+[data-theme="playstation"] :is(.segments button[aria-pressed="true"],.detail-nav a[aria-current],.friends-tabs button[aria-pressed="true"]) { background: #d3d4d7; color: #0b0b0b; box-shadow: none; }
+[data-theme="playstation"] .segments button::after { display: none; }
+[data-theme="playstation"] .detail-columns { display: grid; grid-template-columns: minmax(0,1fr); gap: 20px; }
+[data-theme="playstation"] .profile-panel, [data-theme="playstation"] .inset-group,
+[data-theme="playstation"] .detail-box { border-radius: 10px; border-color: #eee; }
+[data-theme="playstation"] .profile-shortcuts { margin-block: 14px 24px; }
+[data-theme="playstation"] .friends-header { margin: 0 0 14px; align-items: center; }
+.ps-social-toolbar, .ps-social-actions { display: flex; align-items: center; gap: 10px; }
+.ps-social-toolbar { justify-content: space-between; }
+.ps-circle-action { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 1px solid currentColor; border-radius: 50%; color: var(--blue); background: white; cursor: pointer; }
+.ps-social-requests, .ps-player-id { border-top: 1px solid var(--sep); }
+.ps-social-requests button, .ps-player-id summary { min-height: 44px; padding-block: 10px; cursor: pointer; color: var(--blue); font-size: 14px; }
+.ps-player-id code { display: block; padding-bottom: 10px; user-select: all; }
+[data-theme="playstation"] .friends-tabs [data-count]:not(:empty) { background: #00cb76; color: #111; }
+[data-theme="playstation"] .library-grid, [data-theme="playstation"] .content-lane { max-width: none; }
+[data-theme="playstation"] .notice { bottom: calc(80px + env(safe-area-inset-bottom)); }
+@media (max-width: 350px) {
+  [data-theme="playstation"] .recent-game { padding-inline: 13px; gap: 11px; }
+  [data-theme="playstation"] .game-stats { column-gap: 9px; }
+}

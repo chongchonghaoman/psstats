@@ -1,0 +1,88 @@
+{
+  "schema": "ps5stats.view/1",
+  "generatedAt": "2026-12-01T08:30:00.000Z",
+  "saves": [
+    {
+      "titleId": "PPSA21567",
+      "name": "黑神话：悟空",
+      "platform": "ps5",
+      "icon": null,
+      "lastBackupAt": "2026-12-01T08:25:00.000Z",
+      "fileCount": 3,
+      "rawBytes": 41943040,
+      "storedBytes": 12845056,
+      "snapshotCount": 3,
+      "snapshots": [
+        {
+          "stamp": "20261201T082500Z",
+          "at": "2026-12-01T08:25:00.000Z",
+          "uid": "1ea2f4d9",
+          "fileCount": 3,
+          "rawBytes": 41943040,
+          "storedBytes": 12845056,
+          "sfo": {
+            "title": "黑神话：悟空",
+            "maintitle": "黑神话：悟空",
+            "subtitle": "六六村 · 2 周目",
+            "detail": "天命人等级 118 · 游戏时间 74:30"
+          }
+        },
+        {
+          "stamp": "20261128T131000Z",
+          "at": "2026-11-28T13:10:00.000Z",
+          "uid": "1ea2f4d9",
+          "fileCount": 3,
+          "rawBytes": 41943040,
+          "storedBytes": 12710000,
+          "sfo": {
+            "title": "黑神话：悟空",
+            "maintitle": "黑神话：悟空",
+            "subtitle": "花果山 · 第六回",
+            "detail": "天命人等级 105 · 游戏时间 68:15"
+          }
+        },
+        {
+          "stamp": "20261124T150000Z",
+          "at": "2026-11-24T15:00:00.000Z",
+          "uid": "1ea2f4d9",
+          "fileCount": 3,
+          "rawBytes": 41943040,
+          "storedBytes": 12490000,
+          "sfo": {
+            "title": "黑神话：悟空",
+            "maintitle": "黑神话：悟空",
+            "subtitle": "火焰山 · 第五回",
+            "detail": "天命人等级 89 · 游戏时间 56:40"
+          }
+        }
+      ]
+    },
+    {
+      "titleId": "PPSA01650",
+      "name": "ASTRO's PLAYROOM",
+      "platform": "ps5",
+      "icon": null,
+      "lastBackupAt": "2026-11-28T12:20:00.000Z",
+      "fileCount": 2,
+      "rawBytes": 12582912,
+      "storedBytes": 3635200,
+      "snapshotCount": 1,
+      "snapshots": [
+        {
+          "stamp": "20261128T122000Z",
+          "at": "2026-11-28T12:20:00.000Z",
+          "uid": "1ea2f4d9",
+          "fileCount": 2,
+          "rawBytes": 12582912,
+          "storedBytes": 3635200,
+          "sfo": {
+            "title": "ASTRO's PLAYROOM",
+            "maintitle": "ASTRO's PLAYROOM",
+            "subtitle": "冷却泉水 · 拼图收集",
+            "detail": "全部 4 个世界已解锁"
+          }
+        }
+      ]
+    }
+  ]
+}

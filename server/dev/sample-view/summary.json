@@ -1,0 +1,40 @@
+{
+  "schema": "ps5stats.view/1",
+  "generatedAt": "2026-12-01T08:30:00.000Z",
+  "lastSyncAt": "2026-12-01T08:25:00.000Z",
+  "lastMetaSyncAt": "2026-12-01T08:22:00.000Z",
+  "lastSavesSyncAt": "2026-12-01T08:25:00.000Z",
+  "console": {
+    "fw": "11.60",
+    "fw_hex": "0x11600005"
+  },
+  "users": [
+    {
+      "uid": "1ea2f4d9",
+      "name": "Jim"
+    }
+  ],
+  "totals": {
+    "games": 3,
+    "playtimeSec": 362820,
+    "trophies": {
+      "earned": 49,
+      "total": 82,
+      "platinum": 1,
+      "gold": 6,
+      "silver": 14,
+      "bronze": 28
+    },
+    "saves": {
+      "titles": 2,
+      "snapshots": 4,
+      "rawBytes": 54525952,
+      "storedBytes": 16480256
+    }
+  },
+  "quota": {
+    "used": 18250400,
+    "limit": 943718400
+  },
+  "warnings": []
+}

@@ -1,0 +1,6 @@
+ 0x0000000000000001 (NEEDED)             Shared library: [libSceSystemService.sprx]
+ 0x0000000000000001 (NEEDED)             Shared library: [libSceNet.sprx]
+ 0x0000000000000001 (NEEDED)             Shared library: [libSceSsl.sprx]
+ 0x0000000000000001 (NEEDED)             Shared library: [libSceHttp2.sprx]
+ 0x0000000000000001 (NEEDED)             Shared library: [libkernel_web.sprx]
+ 0x0000000000000001 (NEEDED)             Shared library: [libSceLibcInternal.sprx]

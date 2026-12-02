@@ -1,0 +1,67 @@
+.auth-screen { min-height:100svh; display:grid; grid-template-columns:minmax(0,1fr); place-items:center; padding:max(26px,env(safe-area-inset-top)) 20px max(26px,env(safe-area-inset-bottom)); }
+.member-card { width:min(100%,400px); color:var(--ink); }
+.member-auth-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:24px; }
+.member-logo { display:block; border-radius:15px; }
+.auth-preferences { display:flex; flex-wrap:wrap; align-items:end; gap:8px; max-width:100%; }
+.auth-preferences label { display:grid; min-width:0; gap:3px; }
+.auth-preferences label > span { font-size:12px; color:var(--dim); }
+.auth-preferences select { min-width:0; max-width:100%; min-height:44px; font-size:14px; }
+.language-status:not([hidden]) { width:100%; color:var(--dim); font-size:14px; }
+.member-product { color:var(--dim); font-size:15px; margin-bottom:5px; }
+.member-auth h1 { font-size:clamp(28px,5vw,35px); margin-bottom:24px; }
+.member-intro { font-size:14px; color:var(--dim); margin:-12px 0 18px; }
+.member-form { display:grid; gap:16px; }
+.member-form label,.member-code-row label { display:grid; gap:7px; font-size:14px; color:var(--dim); }
+.member-form input,.member-code-row input { width:100%; min-height:46px; border-radius:8px; padding:10px 12px; border:1px solid var(--line); background:var(--panel); color:var(--ink); font-size:16px; text-align:start; }
+.member-form input[dir="ltr"],.member-code-row input[dir="ltr"] { text-align:left; direction:ltr; }
+.member-primary,.member-secondary { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:9px 18px; border-radius:24px; font-weight:600; font-size:15px; cursor:pointer; }
+.member-primary { color:var(--on-button); background:var(--button); }.member-secondary { color:var(--ink); background:var(--panel-2); }
+.auth-register { width:100%; margin-top:10px; border:1px solid var(--line); }
+.google-auth [data-google-button] { width:100%; min-width:0; color-scheme:light; }
+.google-auth [role=status]:not(:empty) { font-size:14px; color:var(--dim); }
+.google-auth [hidden],.google-auth[hidden] { display:none; }
+.auth-divider { display:flex; align-items:center; gap:12px; margin:18px 0; font-size:13px; color:var(--dim); }
+.auth-divider::before,.auth-divider::after { content:""; height:1px; flex:1; background:var(--line); }
+.member-auth-links,.profile-buttons { display:flex; align-items:center; flex-wrap:wrap; gap:9px 18px; }
+.member-auth-links { justify-content:space-between; margin-top:12px; }
+.member-auth-links a,.member-auth-links button,.member-text-button { display:inline-flex; align-items:center; color:var(--blue); min-height:42px; font-size:14px; }
+.public-links { display:flex; flex-wrap:wrap; gap:8px 16px; margin-top:18px; font-size:13px; color:var(--dim); }.public-links a { color:var(--dim); text-decoration:underline; text-underline-offset:3px; }
+.member-status:empty { display:none; }.member-status:not(:empty),.device-state { font-size:14px; color:var(--blue); }
+.member-status[data-kind=error] { color:var(--error); }
+.connection-page { max-width:700px; }.identity-line { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; padding:0 0 20px; overflow-wrap:anywhere; }
+.identity-line span,.connection-section p { color:var(--dim); font-size:14px; }.identity-line code { user-select:all; }
+.connection-section { padding:22px 0; border-top:1px solid var(--line); }
+.connection-section h2 { font-size:20px; margin-bottom:9px; }.connection-section p { margin:8px 0 12px; }
+.connection-section details { margin:12px 0; }.connection-section summary {cursor:pointer; color:var(--ink);font-size:14px;}
+.member-code-row {display:flex; align-items:end; gap:10px;}.member-code-row label {min-width:0; max-width:235px;}.member-code-row button {flex:none;}
+.member-code-row input {letter-spacing:.12em;}.connection-section .device-state {color:var(--blue);margin-top:15px;}
+.profile-buttons { margin:13px 0; }.file-picker { position:relative; overflow:hidden; }.file-picker input { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; }
+.file-picker:focus-within { outline:2px solid var(--focus); outline-offset:2px; }
+[data-preview] {overflow-wrap:anywhere;} @media(max-width:360px){.member-code-row {align-items:stretch;flex-direction:column;}.member-code-row label{max-width:none;}}
+.connection-page [hidden], .member-form [hidden] { display:none !important; }
+.connection-page { max-width:620px; }
+.pair-panel,.console-download,.connection-more { padding:20px 0; border-top:1px solid var(--line); }
+.pair-account,.pair-state { display:flex; align-items:baseline; gap:5px 10px; flex-wrap:wrap; }
+.pair-account span,.pair-hint,.console-download p,.member-id,.member-code-row p { color:var(--dim); font-size:14px; line-height:1.6; }
+.pair-account strong { overflow-wrap:anywhere; }
+.pair-lead { max-width:42ch; margin:18px 0 14px; line-height:1.6; }
+.scan-button { gap:9px; }
+.pair-hint { margin:9px 0 19px; }
+.pair-code summary,.connection-more > summary { cursor:pointer; font-weight:600; padding:10px 0; }
+.pair-code { margin:12px 0; }
+.pair-code .member-code-row { display:grid; justify-items:start; gap:12px; align-items:start; padding:8px 0; }
+.member-code-row p { margin:0; }
+.pair-code input { font:600 19px/1.3 ui-monospace,monospace; letter-spacing:.1em; }
+.scanned-code > summary { display:none; }
+.scanned-code input[readonly] { padding:0; background:transparent; border:0; font-size:26px; min-height:34px; }
+.pair-panel .member-status:not(:empty) { padding:10px 0; line-height:1.5; }
+.pair-state { font-size:14px; margin-top:7px; }
+.console-download h2 { font-size:20px; }
+.console-download p { margin:7px 0 14px; }
+.download-file { display:flex; gap:8px 14px; flex-wrap:wrap; align-items:center; }
+.download-file bdi { font:12px ui-monospace,monospace; color:var(--dim); }
+.connection-more .connection-section { padding:14px 0; }
+.connection-more .member-id { margin:8px 0 14px; overflow-wrap:anywhere; }
+.camera-frame { max-width:410px; aspect-ratio:4/3; margin:14px 0 8px; position:relative; overflow:hidden; background:#131418; border-radius:12px; }
+.camera-frame video { width:100%; height:100%; object-fit:cover; display:block; }
+.camera-frame::after { position:absolute; content:""; top:12%; left:21%; width:58%; height:76%; border:2px solid #fff; border-radius:10px; }

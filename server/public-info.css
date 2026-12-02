@@ -1,0 +1,46 @@
+:root {
+  color-scheme: dark;
+  --bg: #0b0c0e;
+  --ink: #f2f3f5;
+  --dim: #b5b8be;
+  --line: #34373c;
+  --link: #93c9ff;
+}
+:root:is([data-theme="light"], [data-theme="playstation"]) {
+  color-scheme: light;
+  --bg: #f2f2f7;
+  --ink: #111216;
+  --dim: #575b64;
+  --line: #d6d6db;
+  --link: #0065cf;
+}
+:root[data-theme="playstation"] { --bg: #fff; --ink: #111; --link: #0068ab; }
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.65 system-ui, sans-serif;
+}
+main { max-width: 700px; margin: auto; padding: 32px 24px 54px; }
+header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 42px; }
+.brand { display: inline-flex; gap: 10px; align-items: center; color: var(--ink); text-decoration: none; font-weight: 600; }
+.brand img { border-radius: 9px; }
+nav, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; }
+nav a, footer a { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; }
+a { color: var(--link); text-underline-offset: 3px; }
+nav a[aria-current] { color: var(--ink); font-weight: 600; }
+h1 { font-size: clamp(30px, 6vw, 44px); line-height: 1.15; letter-spacing: -.025em; margin: 0 0 16px; }
+h2 { font-size: 21px; line-height: 1.35; margin: 30px 0 8px; }
+p { color: var(--dim); margin: 10px 0; }
+.actions { margin: 24px 0; }
+.action { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 21px; background: #0072ce; border-radius: 24px; color: white; text-decoration: none; font-weight: 600; }
+details { margin: 26px 0; border-block: 1px solid var(--line); }
+details[open] { padding-bottom: 12px; }
+summary { cursor: pointer; padding: 10px 0; color: var(--link); }
+footer { margin-top: 26px; }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
+@media (max-width: 480px) {
+  main { padding: 22px 20px 40px; }
+  header { flex-direction: column; align-items: flex-start; margin-bottom: 28px; gap: 2px; }
+}

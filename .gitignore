@@ -1,0 +1,50 @@
+# Local credentials and logs (at any depth)
+.env
+.env.*
+*.log
+upload.json
+
+agy_run*
+*.o
+tests/tmp_root/
+tests/host_test_bin
+survey/build/
+
+agy_v02*
+
+reference/
+agy_v1*
+server/node_modules/
+__pycache__/
+payload/build/
+stage1/build/
+tv_app/build/
+
+# Local task transcripts, handoffs and reference captures
+/codex-task-*.txt
+/run-codex-task*.cmd
+/agy-handover/
+/psapp-*.png
+/psapp-lookup.json
+/user-feedback-*.jpg
+/test.bin
+
+# Raw verification runs can contain player profiles. Public screenshots live in docs/images/.
+/out/verification-*/
+/out/*-verification/
+/out/profile-edit-*/
+/out/trophy-svg-*/
+
+# Superseded Stage 1 builds and their generated checksums
+/out/psstats-stage1-*.elf
+/out/psstats-stage1-*.elf.sha256
+
+# Internal working documents (kept locally, not published)
+/AGENTS.md
+/AGY_BRIEF*.md
+/SPEC*.md
+/survey/
+/out/BUILD_REPORT*.md
+/out/ps5stats-survey.elf*
+/tests/host_test.sh
+/tests/readonly_check.sh

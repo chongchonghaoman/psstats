@@ -1,0 +1,136 @@
+:root {
+  color-scheme: dark;
+  --bg: #101216;
+  --ink: #f4f5f7;
+  --muted: #b2bac4;
+  --line: #343a42;
+  --blue: #81bfff;
+  --inset: clamp(24px, 5.25vw, 112px);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; }
+button { color: inherit; font: inherit; border: 0; background: none; cursor: pointer; }
+button, .award { -webkit-tap-highlight-color: transparent; }
+button:focus, .award:focus { outline: 3px solid var(--blue); outline-offset: 4px; }
+button:hover { background-color: #293342; }
+.glyph { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.glyph svg { display: block; }
+.svg-defs { position: absolute; pointer-events: none; }
+.mast { display: flex; align-items: center; padding: 0 var(--inset); min-height: clamp(82px, 9.8vh, 130px); border-bottom: 1px solid #252a31; }
+.mast > .tabs { margin-inline-start: clamp(25px, 4.1vw, 90px); }
+.brand, .tabs, .tools, .section-title, .context, .primary, .back, .choices, .medals, .medal { display: flex; align-items: center; }
+/* On the TV's older WebKit, adjacent-child margins also work in flex rows. */
+.brand > * + *, .tabs > * + *, .tools > * + *, .section-title > * + *, .context > * + *,
+.choices > * + *, .medal > * + *, .game-card > * + *, .game-intro > * + *,
+.total > * + *, .award > * + *, .metrics > * + * { margin-inline-start: var(--spacing); }
+.brand { --spacing: .48em; font-size: clamp(24px, 2vw, 44px); letter-spacing: -.055em; }
+.brand img { width: 1.48em; height: 1.48em; border-radius: .24em; }
+.brand strong { font-weight: 650; }
+.tabs { align-self: stretch; --spacing: clamp(14px, 1.25vw, 32px); }
+.tab { position: relative; padding: 0 .38em; min-height: 44px; color: var(--muted); font-size: clamp(17px, 1.22vw, 29px); }
+.tab[aria-current=page] { color: var(--ink); font-weight: 600; }
+.tab[aria-current=page]::after { content: ""; position: absolute; bottom: 0; left: .35em; right: .35em; height: 3px; background: var(--blue); border-radius: 2px; }
+.tools { margin-inline-start: auto; min-width: 0; --spacing: 1.1em; }
+.player { max-width: 14vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(15px, 1.15vw, 25px); }
+.utility, .filter { border: 1px solid var(--line); border-radius: 100px; min-height: 44px; padding: .48em 1.05em; font-size: clamp(15px, 1.08vw, 24px); }
+.language { white-space: nowrap; }
+.page { padding: clamp(28px, 4vh, 60px) var(--inset) clamp(28px, 5vh, 80px); }
+.hero { display: grid; align-items: center; isolation: isolate; position: relative; overflow: hidden; min-height: clamp(305px, 49vh, 620px); border-radius: clamp(14px, 1.3vw, 28px); background: #161b20; }
+.hero-art { position: absolute; z-index: -1; top: 0; bottom: 0; right: 0; width: 65%; }
+.hero-art img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 34%; }
+.hero-art::after { content: ""; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: linear-gradient(90deg,#161b20,rgba(22,27,32,.8) 12%,rgba(22,27,32,.16) 46%,transparent 73%),linear-gradient(0deg,rgba(9,12,16,.38),transparent 51%); }
+[dir=rtl] .hero-art { left: 0; right: auto; }
+[dir=rtl] .hero-art::after { transform: scaleX(-1); }
+.hero-copy { width: 58%; padding: clamp(25px, 3.4vw, 76px); }
+.context { --spacing: .85em; color: #c5ced7; font-size: clamp(15px, 1.12vw, 25px); }
+.platform { display: inline-block; border: 1px solid #a9b4c1; padding: .08em .46em .12em; border-radius: 3px; color: #e8edf4; font-size: .83em; line-height: 1.3; font-weight: 650; letter-spacing: .035em; }
+h1, h2, p, dl, dd { margin: 0; }
+h1 { font-size: clamp(34px, 4.65vw, 100px); line-height: 1.08; font-weight: 640; letter-spacing: -.045em; overflow-wrap: anywhere; }
+.hero h1 { margin: .29em 0 .46em; text-wrap: balance; }
+h2 { font-size: clamp(23px, 2vw, 43px); letter-spacing: -.035em; line-height: 1.2; font-weight: 620; }
+.metrics { display: flex; flex-wrap: wrap; --spacing: clamp(20px, 2.5vw, 60px); }
+.metric { display: flex; flex-direction: column; }
+.metric dd { margin-top: .17em; }
+.metric dt, .quiet, .card-time, .demo, .pending { color: var(--muted); }
+.metric dt { font-size: clamp(14px, 1.03vw, 23px); }
+.metric dd { font-size: clamp(20px, 1.75vw, 40px); line-height: 1.15; font-weight: 550; font-variant-numeric: tabular-nums; }
+.primary { border-radius: 4em; padding: .54em 1.12em; min-height: 45px; font-size: clamp(17px, 1.18vw, 28px); font-weight: 600; color: #11171e; background: #f0f4f8; margin-top: clamp(19px, 2vw, 42px); }
+.primary > .glyph { margin-inline-start: .8em; }
+.primary:hover { background: #d5e8ff; }
+[dir=rtl] [data-directional=true] { transform: scaleX(-1); }
+.collection { margin-top: clamp(28px, 3.8vh, 58px); }
+.section-title { --spacing: .8em; }
+.count { color: var(--muted); font-size: clamp(17px, 1.25vw, 28px); font-variant-numeric: tabular-nums; }
+.shelf { --shelf-gap: clamp(12px, 1.1vw, 27px); display: flex; overflow-x: auto; margin: 0 -8px; padding: clamp(17px, 2.2vh, 28px) 8px 12px; scrollbar-width: thin; scrollbar-color: var(--line) var(--bg); }
+.shelf > .game-card + .game-card { margin-inline-start: var(--shelf-gap); }
+.game-card { text-align: start; display: flex; align-items: center; flex: 0 0 calc((100% - var(--shelf-gap) - var(--shelf-gap))/3); min-width: 0; --spacing: clamp(12px, 1.15vw, 25px); padding: clamp(10px, .9vw, 19px); background: #1a1e23; border: 1px solid var(--line); border-radius: clamp(10px, .85vw, 20px); }
+.game-card[aria-pressed=true] { background: #212a35; border-color: #6e94ba; }
+.thumb { --edge: clamp(54px, 5.4vw, 126px); flex: none; width: var(--edge); height: var(--edge); border-radius: 6px; overflow: hidden; }
+.thumb img, .detail-cover img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.card-copy { min-width: 0; }
+.card-copy>* { display: block; }
+.card-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(17px, 1.35vw, 31px); font-weight: 610; margin: .1em 0; }
+.card-platform { font-size: clamp(11px, .74vw, 18px); font-weight: 650; letter-spacing: .045em; color: #b6c9df; }
+.card-time { font-size: clamp(14px, 1vw, 23px); }
+.demo { display: block; margin-top: 1.4em; font-size: clamp(12px, .82vw, 19px); }
+.cover-fallback { display: grid; place-items: center; background: #232d39; color: #a8c6e2; }
+.initials { font-size: clamp(24px, 2.2vw, 52px); font-weight: 600; }
+.hero .initials { font-size: clamp(90px, 11vw, 220px); line-height: 1; color: #667f97; }
+.blank { margin: 14vh 0; max-width: 24ch; }
+.back { font-size: clamp(17px, 1.2vw, 28px); min-height: 44px; color: var(--blue); margin-bottom: 1em; border-radius: .35em; }
+.back > .glyph { margin-inline-end: .5em; }
+.game-intro { display: flex; --spacing: clamp(18px, 2vw, 48px); align-items: center; margin: 0 0 clamp(24px, 3.2vh, 50px); }
+.detail-cover { --edge: clamp(78px, 9vw, 186px); width: var(--edge); height: var(--edge); flex: none; border-radius: 12px; overflow: hidden; }
+.detail-title { min-width: 0; font-size: clamp(15px, 1.1vw, 23px); }
+.detail-title h1 { margin: .18em 0; font-size: clamp(32px, 3.6vw, 77px); }
+.quiet, .pending { font-size: clamp(16px, 1.15vw, 28px); }
+.trophy-bar, .total { display: flex; align-items: center; flex-wrap: wrap; }
+.trophy-bar { justify-content: space-between; padding: clamp(14px, 1.3vw, 30px) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.total, .medals { --spacing: 1.15em; }
+.total strong { font-size: clamp(20px, 1.55vw, 37px); font-variant-numeric: tabular-nums; }
+progress { appearance: none; -webkit-appearance: none; width: clamp(80px, 11vw, 230px); height: 6px; border: 0; border-radius: 10px; background: var(--line); overflow: hidden; }
+progress::-webkit-progress-bar { background: var(--line); }
+progress::-webkit-progress-value { background: var(--blue); }
+progress::-moz-progress-bar { background: var(--blue); }
+.medal { --spacing: .27em; font-size: clamp(18px, 1.35vw, 32px); }
+.medals > .medal + .medal { margin-inline-start: 1.15em; }
+.choices { margin: 1.4em 0 .8em; flex-wrap: wrap; --spacing: .55em; }
+.filter[aria-pressed=true] { background: #e9eff5; border-color: transparent; color: #11171e; }
+.awards { list-style: none; margin: 0; padding: 0; }
+.award { display: flex; align-items: center; --spacing: 1.15em; padding: .9em .35em; border-bottom: 1px solid var(--line); }
+.award-copy { flex: 1; }
+.award-copy strong { display: block; font-size: clamp(19px, 1.4vw, 31px); font-weight: 600; }
+.award-copy small, .award-copy p { font-size: clamp(14px, 1.01vw, 23px); color: var(--muted); }
+.award-copy p { margin: .2em 0; color: #d7dce1; }
+.pending { padding: 1em .35em; }
+.language-grid { margin-top: 2em; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1em; max-width: 1000px; }
+.language-grid button { min-height: 58px; }
+.pair-view { display: grid; grid-template-columns: 1.15fr .8fr; gap: 7vw; align-items: center; padding: 5vh 0; }
+.pair-view p { margin: .8em 0; line-height: 1.45; font-size: clamp(18px, 1.6vw, 35px); }
+.pair-code { display: block; font: 600 clamp(28px, 3.6vw, 72px)/1.5 ui-monospace, monospace; }
+.qr { text-align: center; }
+.qr>.glyph { display: inline-flex; background: white; padding: .6em; border-radius: 12px; }
+.qr svg { width: min(33vw, 40vh); height: auto; }
+@media (max-width: 760px) {
+  .mast { flex-wrap: wrap; padding-top: 10px; padding-bottom: 6px; min-height: 68px; }
+  .mast > .tabs { margin-inline-start: 20px; }
+  .brand { font-size: 21px; }
+  .tools { --spacing: 6px; } .player { display: none; }
+  .page { padding-top: 20px; }
+  .hero { min-height: 305px; }
+  .hero-copy { width: 72%; padding: 22px; }
+  .hero-art { width: 62%; opacity: .66; }
+  .game-card { flex-basis: 73%; }
+  .game-intro { align-items: start; }
+  .language-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .pair-view { grid-template-columns: 1fr; padding-top: 1em; }
+}
+@media (max-width: 440px) {
+  .mast > .tabs { order: 3; width: 100%; margin: 8px 0 0; }
+  .hero-copy { width: 85%; }
+  .total { --spacing: .65em; }
+  .trophy-bar > .medals { margin-top: .65em; }
+}

@@ -1,0 +1,60 @@
+.avatar, .friends-avatar { position: relative; overflow: hidden; }
+.player-photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.player-link.has-photo .brand-mark { display: none; }
+.player-link.has-photo .avatar { display: inline-grid; width: 28px; height: 28px; }
+.ps-player { min-width: 0; }
+.ps-player > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-identity > div { min-width: 0; }
+.profile-identity strong, .friends-profile h2 { overflow-wrap: anywhere; }
+.profile-heading-actions, .profile-edit-link { display: inline-flex; align-items: center; gap: 8px; }
+.profile-edit-link { min-height: 44px; padding-inline: 10px; color: var(--blue); font-size: 14px; font-weight: 600; border-radius: 8px; }
+.profile-edit-link:hover, .editor-cancel:hover { background: var(--fill); }
+.profile-edit-page { max-width: 600px; margin-inline: auto; }
+.profile-edit-page > .page-heading { margin-bottom: 18px; }
+
+.editor-card { overflow: hidden; color: var(--ink); background: var(--panel); border: 1px solid var(--sep); border-radius: 16px; }
+.editor-photo-section, .editor-name-section { padding: 24px; }
+.editor-photo-row { display: flex; align-items: center; gap: 22px; }
+.editor-face { flex: none; width: 84px; aspect-ratio: 1; }
+.editor-face > div, .editor-face .avatar { width: 100%; height: 100%; }
+.editor-face .avatar > svg { width: 42%; height: 42%; }
+.editor-face canvas { display: block; width: 100%; height: 100%; border-radius: 50%; cursor: grab; touch-action: none; }
+.editor-face canvas:active { cursor: grabbing; }
+.has-crop .editor-face { width: clamp(100px, 34vw, 172px); }
+.profile-editor [hidden] { display: none; }
+.editor-photo-info { min-width: 0; }
+.editor-photo-info h2, .editor-label-row label { margin: 0; font-size: 16px; line-height: 1.4; font-weight: 650; }
+.editor-choose { position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 44px; color: var(--blue); font-size: 14px; font-weight: 600; cursor: pointer; border-radius: 6px; }
+.editor-choose:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; }
+.editor-choose:hover { text-decoration: underline; }
+.editor-hint, .editor-error, .editor-label-row output, .editor-label-row [data-count] { font-size: 13px; line-height: 1.5; }
+.editor-hint, .editor-error { margin: 0; }
+.editor-hint, .editor-label-row output, .editor-label-row [data-count] { color: var(--dim); }
+.editor-label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.editor-label-row output, .editor-label-row [data-count] { font-variant-numeric: tabular-nums; }
+.editor-crop-tools { display: grid; gap: 2px; margin-top: 18px; }
+.editor-crop-tools label { font-size: 14px; }
+.editor-crop-tools input { width: 100%; height: 36px; margin: 0; accent-color: var(--button); }
+.editor-name-section { border-top: 1px solid var(--sep); display: grid; gap: 8px; }
+.editor-name-section input { width: 100%; min-height: 46px; padding: 9px 13px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 16px; text-align: start; }
+.editor-name-section input[aria-invalid="true"] { border-color: var(--error); }
+.editor-error { color: var(--error); }
+.editor-error:empty { display: none; }
+.editor-photo-section > .editor-error { margin-top: 12px; }
+.editor-footer { margin-top: 18px; }
+.editor-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+.editor-footer > .editor-error { margin-bottom: 12px; }
+.editor-save, .editor-cancel { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 22px; border-radius: 999px; font-size: 15px; font-weight: 600; }
+.editor-save { background: var(--button); color: var(--on-button); }
+.editor-save:disabled { background: var(--panel-2); color: var(--dim); cursor: default; }
+.editor-cancel { color: var(--ink); }
+[data-theme="playstation"] .editor-card { border-radius: 10px; }
+@media (max-width: 520px) {
+  .editor-photo-section, .editor-name-section { padding: 20px; }
+  .editor-photo-row { gap: 16px; }
+  .editor-actions { justify-content: stretch; }
+  .editor-save { flex: 1; }
+}
+@media (min-width: 780px) {
+  .player-link.has-photo .avatar { width: 32px; height: 32px; }
+}

@@ -1,0 +1,992 @@
+#include "net.h"
+#include "common.h"
+#include "json.h"
+#include "trust_anchors.h"
+
+#include <arpa/inet.h>
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
+
+#ifndef HOST_TEST
+int sceRandomGetRandomNumber(void *buf, size_t size);
+
+int sceNetInit(void);
+int sceNetPoolCreate(const char *name, int size, int flags);
+int sceNetPoolDestroy(int memid);
+int sceNetResolverCreate(const char *name, int memid, int flags);
+int sceNetResolverDestroy(int rid);
+int sceNetResolverStartNtoa(int rid, const char *hostname, struct in_addr *addr, int timeout, int retry, int flags);
+
+int sceSslInit(size_t pool_size);
+int sceSslTerm(int ssl_ctx_id);
+
+typedef int (*SceHttp2SslCallback)(int libssl_ctx_id, uint32_t verify_err, void *const ssl_cert[], int cert_num, void *user_arg);
+
+int sceHttp2Init(int net_mem_id, int ssl_ctx_id, size_t pool_size, int max_concurrent);
+int sceHttp2Term(int http_ctx_id);
+int sceHttp2CreateTemplate(int http_ctx_id, const char *user_agent, int http_ver, int is_auto_proxy);
+int sceHttp2DeleteTemplate(int tmpl_id);
+int sceHttp2SetConnectTimeOut(int id, uint32_t usec);
+int sceHttp2SetSendTimeOut(int id, uint32_t usec);
+int sceHttp2SetRecvTimeOut(int id, uint32_t usec);
+int sceHttp2SetResolveTimeOut(int id, uint32_t usec);
+int sceHttp2SslDisableOption(int id, uint32_t ssl_flags);
+int sceHttp2SetSslCallback(int id, SceHttp2SslCallback cb, void *user_arg);
+int sceHttp2CreateRequestWithURL(int tmpl_id, const char *method, const char *url, uint64_t content_len);
+int sceHttp2DeleteRequest(int req_id);
+int sceHttp2AddRequestHeader(int id, const char *name, const char *value, uint32_t mode);
+int sceHttp2SetRequestContentLength(int req_id, uint64_t content_len);
+int sceHttp2SendRequest(int req_id, const void *post_data, size_t size);
+int sceHttp2GetStatusCode(int req_id, int *status_code);
+int sceHttp2ReadData(int req_id, void *data, size_t size);
+#endif
+
+static int g_insecure_fallback_used = 0;
+
+static const br_x509_trust_anchor *g_anchors = PS5STATS_TRUST_ANCHORS;
+static size_t g_anchors_num = PS5STATS_TRUST_ANCHORS_NUM;
+
+#ifdef HOST_TEST
+static net_test_transport_fn g_test_transport = NULL;
+static void *g_test_transport_ctx = NULL;
+static net_test_sleep_fn g_test_sleep = NULL;
+static void *g_test_sleep_ctx = NULL;
+
+void net_set_test_anchors(const br_x509_trust_anchor *tas, size_t num) {
+    g_anchors = tas;
+    g_anchors_num = num;
+}
+
+void net_set_test_hooks(net_test_transport_fn fn, void *ctx, net_test_sleep_fn sleep_fn, void *sleep_ctx) {
+    g_test_transport = fn;
+    g_test_transport_ctx = ctx;
+    g_test_sleep = sleep_fn;
+    g_test_sleep_ctx = sleep_ctx;
+}
+#endif
+
+int net_insecure_fallback_used(void) {
+    return g_insecure_fallback_used;
+}
+
+void net_reset_fallback_flag(void) {
+    g_insecure_fallback_used = 0;
+}
+
+void net_response_free(net_response_t *resp) {
+    if (!resp) {
+        return;
+    }
+    free(resp->body);
+    resp->body = NULL;
+    resp->body_len = 0;
+}
+
+const char *net_br_error_name(int err) {
+    switch (err) {
+        case BR_ERR_OK: return "BR_ERR_OK";
+        case BR_ERR_BAD_PARAM: return "BR_ERR_BAD_PARAM";
+        case BR_ERR_BAD_STATE: return "BR_ERR_BAD_STATE";
+        case BR_ERR_UNSUPPORTED_VERSION: return "BR_ERR_UNSUPPORTED_VERSION";
+        case BR_ERR_BAD_VERSION: return "BR_ERR_BAD_VERSION";
+        case BR_ERR_BAD_LENGTH: return "BR_ERR_BAD_LENGTH";
+        case BR_ERR_TOO_LARGE: return "BR_ERR_TOO_LARGE";
+        case BR_ERR_BAD_MAC: return "BR_ERR_BAD_MAC";
+        case BR_ERR_NO_RANDOM: return "BR_ERR_NO_RANDOM";
+        case BR_ERR_UNKNOWN_TYPE: return "BR_ERR_UNKNOWN_TYPE";
+        case BR_ERR_UNEXPECTED: return "BR_ERR_UNEXPECTED";
+        case BR_ERR_BAD_CCS: return "BR_ERR_BAD_CCS";
+        case BR_ERR_BAD_ALERT: return "BR_ERR_BAD_ALERT";
+        case BR_ERR_BAD_HANDSHAKE: return "BR_ERR_BAD_HANDSHAKE";
+        case BR_ERR_OVERSIZED_ID: return "BR_ERR_OVERSIZED_ID";
+        case BR_ERR_BAD_CIPHER_SUITE: return "BR_ERR_BAD_CIPHER_SUITE";
+        case BR_ERR_BAD_COMPRESSION: return "BR_ERR_BAD_COMPRESSION";
+        case BR_ERR_BAD_FRAGLEN: return "BR_ERR_BAD_FRAGLEN";
+        case BR_ERR_BAD_SECRENEG: return "BR_ERR_BAD_SECRENEG";
+        case BR_ERR_EXTRA_EXTENSION: return "BR_ERR_EXTRA_EXTENSION";
+        case BR_ERR_BAD_SNI: return "BR_ERR_BAD_SNI";
+        case BR_ERR_BAD_HELLO_DONE: return "BR_ERR_BAD_HELLO_DONE";
+        case BR_ERR_LIMIT_EXCEEDED: return "BR_ERR_LIMIT_EXCEEDED";
+        case BR_ERR_BAD_FINISHED: return "BR_ERR_BAD_FINISHED";
+        case BR_ERR_RESUME_MISMATCH: return "BR_ERR_RESUME_MISMATCH";
+        case BR_ERR_INVALID_ALGORITHM: return "BR_ERR_INVALID_ALGORITHM";
+        case BR_ERR_BAD_SIGNATURE: return "BR_ERR_BAD_SIGNATURE";
+        case BR_ERR_WRONG_KEY_USAGE: return "BR_ERR_WRONG_KEY_USAGE";
+        case BR_ERR_NO_CLIENT_AUTH: return "BR_ERR_NO_CLIENT_AUTH";
+        case BR_ERR_IO: return "BR_ERR_IO";
+        case BR_ERR_X509_OK: return "BR_ERR_X509_OK";
+        case BR_ERR_X509_INVALID_VALUE: return "BR_ERR_X509_INVALID_VALUE";
+        case BR_ERR_X509_TRUNCATED: return "BR_ERR_X509_TRUNCATED";
+        case BR_ERR_X509_EMPTY_CHAIN: return "BR_ERR_X509_EMPTY_CHAIN";
+        case BR_ERR_X509_INNER_TRUNC: return "BR_ERR_X509_INNER_TRUNC";
+        case BR_ERR_X509_BAD_TAG_CLASS: return "BR_ERR_X509_BAD_TAG_CLASS";
+        case BR_ERR_X509_BAD_TAG_VALUE: return "BR_ERR_X509_BAD_TAG_VALUE";
+        case BR_ERR_X509_INDEFINITE_LENGTH: return "BR_ERR_X509_INDEFINITE_LENGTH";
+        case BR_ERR_X509_EXTRA_ELEMENT: return "BR_ERR_X509_EXTRA_ELEMENT";
+        case BR_ERR_X509_UNEXPECTED: return "BR_ERR_X509_UNEXPECTED";
+        case BR_ERR_X509_NOT_CONSTRUCTED: return "BR_ERR_X509_NOT_CONSTRUCTED";
+        case BR_ERR_X509_NOT_PRIMITIVE: return "BR_ERR_X509_NOT_PRIMITIVE";
+        case BR_ERR_X509_PARTIAL_BYTE: return "BR_ERR_X509_PARTIAL_BYTE";
+        case BR_ERR_X509_BAD_BOOLEAN: return "BR_ERR_X509_BAD_BOOLEAN";
+        case BR_ERR_X509_OVERFLOW: return "BR_ERR_X509_OVERFLOW";
+        case BR_ERR_X509_BAD_DN: return "BR_ERR_X509_BAD_DN";
+        case BR_ERR_X509_BAD_TIME: return "BR_ERR_X509_BAD_TIME";
+        case BR_ERR_X509_UNSUPPORTED: return "BR_ERR_X509_UNSUPPORTED";
+        case BR_ERR_X509_LIMIT_EXCEEDED: return "BR_ERR_X509_LIMIT_EXCEEDED";
+        case BR_ERR_X509_WRONG_KEY_TYPE: return "BR_ERR_X509_WRONG_KEY_TYPE";
+        case BR_ERR_X509_BAD_SIGNATURE: return "BR_ERR_X509_BAD_SIGNATURE";
+        case BR_ERR_X509_TIME_UNKNOWN: return "BR_ERR_X509_TIME_UNKNOWN";
+        case BR_ERR_X509_EXPIRED: return "BR_ERR_X509_EXPIRED";
+        case BR_ERR_X509_DN_MISMATCH: return "BR_ERR_X509_DN_MISMATCH";
+        case BR_ERR_X509_BAD_SERVER_NAME: return "BR_ERR_X509_BAD_SERVER_NAME";
+        case BR_ERR_X509_CRITICAL_EXTENSION: return "BR_ERR_X509_CRITICAL_EXTENSION";
+        case BR_ERR_X509_NOT_CA: return "BR_ERR_X509_NOT_CA";
+        case BR_ERR_X509_FORBIDDEN_KEY_USAGE: return "BR_ERR_X509_FORBIDDEN_KEY_USAGE";
+        case BR_ERR_X509_WEAK_PUBLIC_KEY: return "BR_ERR_X509_WEAK_PUBLIC_KEY";
+        case BR_ERR_X509_NOT_TRUSTED: return "BR_ERR_X509_NOT_TRUSTED";
+        default:
+            if (err >= BR_ERR_RECV_FATAL_ALERT && err < BR_ERR_RECV_FATAL_ALERT + 256) {
+                return "BR_ERR_RECV_FATAL_ALERT";
+            }
+            if (err >= BR_ERR_SEND_FATAL_ALERT && err < BR_ERR_SEND_FATAL_ALERT + 256) {
+                return "BR_ERR_SEND_FATAL_ALERT";
+            }
+            return "BR_ERR_UNKNOWN";
+    }
+}
+
+static int get_random_seed(unsigned char *buf, size_t len) {
+#ifndef HOST_TEST
+    if (sceRandomGetRandomNumber(buf, len) == 0) {
+        return 0;
+    }
+    return -1;
+#else
+    int fd = open("/dev/urandom", O_RDONLY);
+    if (fd < 0) {
+        return -1;
+    }
+    size_t off = 0;
+    while (off < len) {
+        ssize_t n = read(fd, buf + off, len - off);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            close(fd);
+            return -1;
+        }
+        if (n == 0) {
+            close(fd);
+            return -1;
+        }
+        off += (size_t)n;
+    }
+    close(fd);
+    return 0;
+#endif
+}
+
+static int resolve_and_connect(const char *host, uint16_t port, const char *resolve_ip, int timeout_sec, char *err_buf, size_t err_cap) {
+    struct sockaddr_in sin;
+    memset(&sin, 0, sizeof(sin));
+    sin.sin_family = AF_INET;
+    sin.sin_port = htons(port);
+
+    if (resolve_ip && resolve_ip[0] != '\0') {
+        if (inet_pton(AF_INET, resolve_ip, &sin.sin_addr) != 1) {
+            snprintf(err_buf, err_cap, "invalid resolve_ip");
+            return -1;
+        }
+    } else if (inet_pton(AF_INET, host, &sin.sin_addr) == 1) {
+        /* literal IPv4 */
+    } else {
+#ifndef HOST_TEST
+        if (sceNetInit() < 0) {
+            snprintf(err_buf, err_cap, "sceNetInit failed");
+            return -1;
+        }
+        int pool_id = sceNetPoolCreate("ps5stats_dns", 32 * 1024, 0);
+        if (pool_id < 0) {
+            snprintf(err_buf, err_cap, "sceNetPoolCreate 0x%08x", (unsigned)pool_id);
+            return -1;
+        }
+        int rid = sceNetResolverCreate("ps5stats_res", pool_id, 0);
+        if (rid < 0) {
+            sceNetPoolDestroy(pool_id);
+            snprintf(err_buf, err_cap, "sceNetResolverCreate 0x%08x", (unsigned)rid);
+            return -1;
+        }
+        int to_us = (timeout_sec > 0 ? timeout_sec : 10) * 1000000;
+        int rc = sceNetResolverStartNtoa(rid, host, &sin.sin_addr, to_us, 2, 0);
+        sceNetResolverDestroy(rid);
+        sceNetPoolDestroy(pool_id);
+        if (rc < 0) {
+            snprintf(err_buf, err_cap, "dns_0x%08x", (unsigned)rc);
+            return -1;
+        }
+#else
+        struct addrinfo hints, *res = NULL;
+        memset(&hints, 0, sizeof(hints));
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+        char port_str[16];
+        snprintf(port_str, sizeof(port_str), "%u", (unsigned)port);
+        int gai = getaddrinfo(host, port_str, &hints, &res);
+        if (gai != 0 || !res) {
+            snprintf(err_buf, err_cap, "dns: %s", gai_strerror(gai));
+            return -1;
+        }
+        memcpy(&sin, res->ai_addr, sizeof(sin));
+        freeaddrinfo(res);
+#endif
+    }
+
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
+        snprintf(err_buf, err_cap, "socket: %s", strerror(errno));
+        return -1;
+    }
+
+    struct timeval tv;
+    tv.tv_sec = (timeout_sec > 0) ? timeout_sec : 30;
+    tv.tv_usec = 0;
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    if (connect(fd, (struct sockaddr *)&sin, sizeof(sin)) != 0) {
+        snprintf(err_buf, err_cap, "connect: %s", strerror(errno));
+        close(fd);
+        return -1;
+    }
+
+    return fd;
+}
+
+typedef struct sock_io_ctx {
+    int fd;
+    int last_errno;
+    int eof;
+} sock_io_ctx_t;
+
+static int raw_sock_read(void *ctx, unsigned char *buf, size_t len) {
+    sock_io_ctx_t *s = (sock_io_ctx_t *)ctx;
+    for (;;) {
+        ssize_t n = recv(s->fd, buf, len, 0);
+        if (n > 0) {
+            return (int)n;
+        }
+        if (n == 0) {
+            s->eof = 1;
+            return -1;
+        }
+        if (errno == EINTR) {
+            continue;
+        }
+        s->last_errno = errno;
+        return -1;
+    }
+}
+
+static int raw_sock_write(void *ctx, const unsigned char *buf, size_t len) {
+    sock_io_ctx_t *s = (sock_io_ctx_t *)ctx;
+    for (;;) {
+        ssize_t n = send(s->fd, buf, len, MSG_NOSIGNAL);
+        if (n > 0) {
+            return (int)n;
+        }
+        if (n == 0) {
+            return -1;
+        }
+        if (errno == EINTR) {
+            continue;
+        }
+        s->last_errno = errno;
+        return -1;
+    }
+}
+
+typedef struct transport_stream {
+    int use_tls;
+    sock_io_ctx_t sock;
+    br_sslio_context *ioc;
+} transport_stream_t;
+
+static int stream_write_all(transport_stream_t *ts, const void *data, size_t len) {
+    if (len == 0) {
+        return 0;
+    }
+    if (ts->use_tls) {
+        return br_sslio_write_all(ts->ioc, data, len);
+    }
+    const unsigned char *p = (const unsigned char *)data;
+    size_t off = 0;
+    while (off < len) {
+        int n = raw_sock_write(&ts->sock, p + off, len - off);
+        if (n <= 0) {
+            return -1;
+        }
+        off += (size_t)n;
+    }
+    return 0;
+}
+
+static int stream_flush(transport_stream_t *ts) {
+    if (ts->use_tls) {
+        return br_sslio_flush(ts->ioc);
+    }
+    return 0;
+}
+
+static int stream_read(transport_stream_t *ts, void *buf, size_t len) {
+    if (ts->use_tls) {
+        return br_sslio_read(ts->ioc, buf, len);
+    }
+    return raw_sock_read(&ts->sock, (unsigned char *)buf, len);
+}
+
+static int decode_chunked_body(const char *src, size_t src_len, char **out, size_t *out_len) {
+    char *dst = (char *)malloc(src_len + 1);
+    if (!dst) {
+        return -1;
+    }
+    size_t pos = 0;
+    size_t w = 0;
+    while (pos < src_len) {
+        size_t line_start = pos;
+        while (pos + 1 < src_len && !(src[pos] == '\r' && src[pos + 1] == '\n')) {
+            pos++;
+        }
+        if (pos + 1 >= src_len) {
+            free(dst);
+            return -1;
+        }
+        size_t line_len = pos - line_start;
+        pos += 2;
+        if (line_len == 0 || line_len > 32) {
+            free(dst);
+            return -1;
+        }
+        char hexbuf[33];
+        memcpy(hexbuf, src + line_start, line_len);
+        hexbuf[line_len] = '\0';
+        char *semi = strchr(hexbuf, ';');
+        if (semi) *semi = '\0';
+        char *ep = NULL;
+        unsigned long chunk_len = strtoul(hexbuf, &ep, 16);
+        if (ep == hexbuf) {
+            free(dst);
+            return -1;
+        }
+        if (chunk_len == 0) {
+            dst[w] = '\0';
+            *out = dst;
+            *out_len = w;
+            return 0;
+        }
+        if (chunk_len > src_len - pos) {
+            free(dst);
+            return -1;
+        }
+        memcpy(dst + w, src + pos, chunk_len);
+        w += chunk_len;
+        pos += chunk_len;
+        if (pos + 1 >= src_len || src[pos] != '\r' || src[pos + 1] != '\n') {
+            free(dst);
+            return -1;
+        }
+        pos += 2;
+    }
+    free(dst);
+    return -1;
+}
+
+static int ci_strstr(const char *hay, size_t hay_len, const char *needle) {
+    size_t nlen = strlen(needle);
+    if (nlen == 0 || hay_len < nlen) {
+        return 0;
+    }
+    for (size_t i = 0; i + nlen <= hay_len; i++) {
+        size_t j = 0;
+        while (j < nlen && tolower((unsigned char)hay[i + j]) == tolower((unsigned char)needle[j])) {
+            j++;
+        }
+        if (j == nlen) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int parse_http_headers(
+    const char *hdr_buf,
+    size_t hdr_len,
+    int *out_status,
+    long long *out_content_length,
+    int *out_chunked
+) {
+    *out_status = 0;
+    *out_content_length = -1;
+    *out_chunked = 0;
+
+    const char *line_end = NULL;
+    for (size_t i = 0; i + 1 < hdr_len; i++) {
+        if (hdr_buf[i] == '\r' && hdr_buf[i + 1] == '\n') {
+            line_end = hdr_buf + i;
+            break;
+        }
+    }
+    if (!line_end) {
+        return -1;
+    }
+
+    size_t sl_len = (size_t)(line_end - hdr_buf);
+    if (sl_len < 12 || strncmp(hdr_buf, "HTTP/1.", 7) != 0) {
+        return -1;
+    }
+    const char *sp = memchr(hdr_buf, ' ', sl_len);
+    if (!sp || (size_t)(line_end - sp) < 4) {
+        return -1;
+    }
+    while (sp < line_end && *sp == ' ') sp++;
+    if (sp + 3 > line_end || !isdigit((unsigned char)sp[0]) || !isdigit((unsigned char)sp[1]) || !isdigit((unsigned char)sp[2])) {
+        return -1;
+    }
+    *out_status = (sp[0] - '0') * 100 + (sp[1] - '0') * 10 + (sp[2] - '0');
+
+    const char *p = line_end + 2;
+    const char *end = hdr_buf + hdr_len;
+    while (p < end) {
+        const char *next = NULL;
+        for (const char *q = p; q + 1 < end; q++) {
+            if (q[0] == '\r' && q[1] == '\n') {
+                next = q;
+                break;
+            }
+        }
+        if (!next) {
+            next = end;
+        }
+        if (next == p) {
+            break;
+        }
+        size_t l = (size_t)(next - p);
+        const char *colon = memchr(p, ':', l);
+        if (colon) {
+            size_t klen = (size_t)(colon - p);
+            const char *val = colon + 1;
+            while (val < next && (*val == ' ' || *val == '\t')) val++;
+            size_t vlen = (size_t)(next - val);
+            if (klen == 14 && strncasecmp(p, "Content-Length", 14) == 0) {
+                char tmp[32];
+                if (vlen > 0 && vlen < sizeof(tmp)) {
+                    memcpy(tmp, val, vlen);
+                    tmp[vlen] = '\0';
+                    char *ep = NULL;
+                    long long cl = strtoll(tmp, &ep, 10);
+                    if (ep != tmp && cl >= 0) {
+                        *out_content_length = cl;
+                    }
+                }
+            } else if (klen == 17 && strncasecmp(p, "Transfer-Encoding", 17) == 0) {
+                if (ci_strstr(val, vlen, "chunked")) {
+                    *out_chunked = 1;
+                }
+            }
+        }
+        p = (next + 2 <= end) ? (next + 2) : end;
+    }
+
+    return 0;
+}
+
+static int perform_http_primary(const net_request_t *req, const ps5stats_url_parts_t *up, net_response_t *resp) {
+    signal(SIGPIPE, SIG_IGN);
+
+    int use_tls = (strcmp(up->scheme, "https") == 0);
+    int fd = resolve_and_connect(up->host, up->port, req->resolve_ip, req->timeout_sec, resp->error, sizeof(resp->error));
+    if (fd < 0) {
+        resp->transport_error = 1;
+        return -1;
+    }
+
+    br_ssl_client_context sc;
+    br_x509_minimal_context xc;
+    br_sslio_context ioc;
+    unsigned char *iobuf = NULL;
+
+    transport_stream_t ts;
+    memset(&ts, 0, sizeof(ts));
+    ts.use_tls = use_tls;
+    ts.sock.fd = fd;
+
+    if (use_tls) {
+        unsigned char seed[32];
+        if (get_random_seed(seed, sizeof(seed)) != 0) {
+            snprintf(resp->error, sizeof(resp->error), "rng_seed_failed");
+            resp->transport_error = 1;
+            close(fd);
+            return -1;
+        }
+        iobuf = (unsigned char *)malloc(BR_SSL_BUFSIZE_BIDI);
+        if (!iobuf) {
+            snprintf(resp->error, sizeof(resp->error), "oom");
+            resp->transport_error = 1;
+            close(fd);
+            return -1;
+        }
+
+        br_ssl_client_init_full(&sc, &xc, g_anchors, g_anchors_num);
+        br_ssl_engine_set_versions(&sc.eng, BR_TLS12, BR_TLS12);
+        br_ssl_engine_inject_entropy(&sc.eng, seed, sizeof(seed));
+        memset(seed, 0, sizeof(seed));
+        br_ssl_engine_set_buffer(&sc.eng, iobuf, BR_SSL_BUFSIZE_BIDI, 1);
+
+        if (!br_ssl_client_reset(&sc, up->host, 0)) {
+            int err = br_ssl_engine_last_error(&sc.eng);
+            ps5stats_log("tls: br_ssl error %d (%s)", err, net_br_error_name(err));
+            snprintf(resp->error, sizeof(resp->error), "br_ssl_%d", err);
+            resp->transport_error = 1;
+            resp->tls_error = 1;
+            resp->br_err = err;
+            free(iobuf);
+            close(fd);
+            return -1;
+        }
+        br_sslio_init(&ioc, &sc.eng, raw_sock_read, &ts.sock, raw_sock_write, &ts.sock);
+        ts.ioc = &ioc;
+    }
+
+    json_buf_t hdr;
+    if (jb_init(&hdr, 1024, 16384) != 0) {
+        snprintf(resp->error, sizeof(resp->error), "oom");
+        resp->transport_error = 1;
+        free(iobuf);
+        close(fd);
+        return -1;
+    }
+
+    int default_port = use_tls ? 443 : 80;
+    if (up->port == default_port) {
+        jb_printf(&hdr, "%s %s HTTP/1.1\r\nHost: %s\r\n", req->method, up->path, up->host);
+    } else {
+        jb_printf(&hdr, "%s %s HTTP/1.1\r\nHost: %s:%u\r\n", req->method, up->path, up->host, (unsigned)up->port);
+    }
+    jb_puts(&hdr, "User-Agent: ps5stats/" PS5STATS_VERSION "\r\n");
+    jb_puts(&hdr, "X-PS5-Version: " PS5STATS_VERSION "\r\n");
+    jb_puts(&hdr, "Connection: close\r\n");
+    if (req->token && req->token[0] != '\0') {
+        jb_printf(&hdr, "Authorization: Bearer %s\r\n", req->token);
+    }
+    for (size_t i = 0; i < req->header_count; i++) {
+        if (req->headers[i].name && req->headers[i].value) {
+            jb_printf(&hdr, "%s: %s\r\n", req->headers[i].name, req->headers[i].value);
+        }
+    }
+    if (req->body_len > 0 || strcasecmp(req->method, "POST") == 0) {
+        jb_printf(&hdr, "Content-Length: %zu\r\n", req->body_len);
+    }
+    jb_puts(&hdr, "\r\n");
+
+    int io_err = 0;
+    if (hdr.oom || hdr.truncated) {
+        io_err = -1;
+    } else if (stream_write_all(&ts, hdr.data, hdr.len) != 0) {
+        io_err = -1;
+    } else if (req->body && req->body_len > 0 && stream_write_all(&ts, req->body, req->body_len) != 0) {
+        io_err = -1;
+    } else if (stream_flush(&ts) != 0) {
+        io_err = -1;
+    }
+
+    /* Scrub Authorization header buffer immediately after write. */
+    if (hdr.data && hdr.len > 0) {
+        memset(hdr.data, 0, hdr.len);
+    }
+    jb_free(&hdr);
+
+    if (io_err != 0) {
+        if (use_tls) {
+            int err = br_ssl_engine_last_error(&sc.eng);
+            if (err >= 32 && err <= 63) {
+                ps5stats_log("x509 error %d (%s)", err, net_br_error_name(err));
+            }
+            ps5stats_log("tls: br_ssl error %d (%s)", err, net_br_error_name(err));
+            resp->br_err = err;
+            resp->tls_error = (err != 0);
+            snprintf(resp->error, sizeof(resp->error), "tls_%d_%s", err, net_br_error_name(err));
+        } else {
+            snprintf(resp->error, sizeof(resp->error), "send_error");
+        }
+        resp->transport_error = 1;
+        free(iobuf);
+        close(fd);
+        return -1;
+    }
+
+    /* Read response headers + body up to 1 MiB + header allowance. */
+    size_t cap = 8192;
+    size_t max_total = PS5STATS_MAX_HTTP_RESP + 32768u;
+    char *raw = (char *)malloc(cap);
+    if (!raw) {
+        snprintf(resp->error, sizeof(resp->error), "oom");
+        resp->transport_error = 1;
+        free(iobuf);
+        close(fd);
+        return -1;
+    }
+
+    size_t total = 0;
+    size_t hdr_end_off = 0;
+    int headers_done = 0;
+    int status_code = 0;
+    long long content_length = -1;
+    int chunked = 0;
+
+    for (;;) {
+        if (headers_done && content_length >= 0) {
+            size_t body_got = total - hdr_end_off;
+            if (body_got >= (size_t)content_length) {
+                break;
+            }
+        }
+        if (total + 1 >= cap) {
+            if (cap >= max_total) {
+                break;
+            }
+            size_t nc = cap * 2;
+            if (nc > max_total) nc = max_total;
+            char *p = (char *)realloc(raw, nc);
+            if (!p) {
+                free(raw);
+                snprintf(resp->error, sizeof(resp->error), "oom");
+                resp->transport_error = 1;
+                free(iobuf);
+                close(fd);
+                return -1;
+            }
+            raw = p;
+            cap = nc;
+        }
+        int n = stream_read(&ts, raw + total, cap - 1 - total);
+        if (n <= 0) {
+            break;
+        }
+        total += (size_t)n;
+        raw[total] = '\0';
+
+        if (!headers_done) {
+            for (size_t i = 0; i + 3 < total; i++) {
+                if (raw[i] == '\r' && raw[i + 1] == '\n' && raw[i + 2] == '\r' && raw[i + 3] == '\n') {
+                    hdr_end_off = i + 4;
+                    headers_done = 1;
+                    if (parse_http_headers(raw, i + 2, &status_code, &content_length, &chunked) != 0) {
+                        free(raw);
+                        snprintf(resp->error, sizeof(resp->error), "bad_http_response");
+                        resp->transport_error = 1;
+                        free(iobuf);
+                        close(fd);
+                        return -1;
+                    }
+                    break;
+                }
+            }
+            if (!headers_done && total >= 32768u) {
+                free(raw);
+                snprintf(resp->error, sizeof(resp->error), "http_headers_too_large");
+                resp->transport_error = 1;
+                free(iobuf);
+                close(fd);
+                return -1;
+            }
+        }
+    }
+
+    if (use_tls) {
+        int err = br_ssl_engine_last_error(&sc.eng);
+        if (!headers_done) {
+            if (err >= 32 && err <= 63) {
+                ps5stats_log("x509 error %d (%s)", err, net_br_error_name(err));
+            }
+            ps5stats_log("tls: br_ssl error %d (%s)", err, net_br_error_name(err));
+            resp->br_err = err;
+            resp->tls_error = (err != 0);
+            snprintf(resp->error, sizeof(resp->error), "tls_%d_%s", err, net_br_error_name(err));
+            resp->transport_error = 1;
+            free(raw);
+            free(iobuf);
+            close(fd);
+            return -1;
+        }
+        if (err == BR_ERR_OK) {
+            (void)br_sslio_close(&ioc);
+        }
+    }
+
+    free(iobuf);
+    close(fd);
+
+    if (!headers_done) {
+        snprintf(resp->error, sizeof(resp->error), "incomplete_http_response");
+        resp->transport_error = 1;
+        free(raw);
+        return -1;
+    }
+
+    resp->status_code = status_code;
+    size_t raw_body_len = total - hdr_end_off;
+    if (content_length >= 0 && (size_t)content_length < raw_body_len) {
+        raw_body_len = (size_t)content_length;
+    }
+    if (raw_body_len > PS5STATS_MAX_HTTP_RESP) {
+        raw_body_len = PS5STATS_MAX_HTTP_RESP;
+    }
+
+    if (chunked) {
+        if (decode_chunked_body(raw + hdr_end_off, raw_body_len, &resp->body, &resp->body_len) != 0) {
+            snprintf(resp->error, sizeof(resp->error), "bad_chunked_body");
+            resp->transport_error = 1;
+            free(raw);
+            return -1;
+        }
+    } else {
+        resp->body = (char *)malloc(raw_body_len + 1);
+        if (!resp->body) {
+            snprintf(resp->error, sizeof(resp->error), "oom");
+            resp->transport_error = 1;
+            free(raw);
+            return -1;
+        }
+        if (raw_body_len > 0) {
+            memcpy(resp->body, raw + hdr_end_off, raw_body_len);
+        }
+        resp->body[raw_body_len] = '\0';
+        resp->body_len = raw_body_len;
+    }
+
+    free(raw);
+    return 0;
+}
+
+#ifndef HOST_TEST
+static int fallback_ssl_cb(int libssl_ctx_id, uint32_t verify_err, void *const ssl_cert[], int cert_num, void *user_arg) {
+    (void)libssl_ctx_id;
+    (void)verify_err;
+    (void)ssl_cert;
+    (void)cert_num;
+    (void)user_arg;
+    return 0;
+}
+
+static int perform_scehttp2_insecure(const net_request_t *req, net_response_t *resp) {
+    int net_pool_id = -1;
+    int ssl_ctx_id = -1;
+    int http_ctx_id = -1;
+    int tmpl_id = -1;
+    int req_id = -1;
+    int rc = 0;
+
+    if (sceNetInit() < 0) {
+        snprintf(resp->error, sizeof(resp->error), "sceNetInit");
+        resp->transport_error = 1;
+        return -1;
+    }
+    net_pool_id = sceNetPoolCreate("ps5stats_fb", 32 * 1024, 0);
+    ssl_ctx_id = sceSslInit(256 * 1024);
+    if (net_pool_id < 0 || ssl_ctx_id < 0) {
+        snprintf(resp->error, sizeof(resp->error), "sceSslInit_0x%08x", (unsigned)ssl_ctx_id);
+        goto fail;
+    }
+    http_ctx_id = sceHttp2Init(net_pool_id, ssl_ctx_id, 256 * 1024, 1);
+    if (http_ctx_id < 0) {
+        snprintf(resp->error, sizeof(resp->error), "sceHttp2Init_0x%08x", (unsigned)http_ctx_id);
+        goto fail;
+    }
+    tmpl_id = sceHttp2CreateTemplate(http_ctx_id, "ps5stats/" PS5STATS_VERSION, 3, 1);
+    if (tmpl_id < 0) {
+        snprintf(resp->error, sizeof(resp->error), "sceHttp2CreateTemplate_0x%08x", (unsigned)tmpl_id);
+        goto fail;
+    }
+
+    uint32_t timeout_us = (uint32_t)(req->timeout_sec > 0 ? req->timeout_sec : 30) * 1000000u;
+    (void)sceHttp2SetConnectTimeOut(tmpl_id, timeout_us);
+    (void)sceHttp2SetSendTimeOut(tmpl_id, timeout_us);
+    (void)sceHttp2SetRecvTimeOut(tmpl_id, timeout_us);
+    (void)sceHttp2SetResolveTimeOut(tmpl_id, timeout_us);
+    (void)sceHttp2SetSslCallback(tmpl_id, fallback_ssl_cb, NULL);
+    (void)sceHttp2SslDisableOption(tmpl_id, 0x01u | 0x04u | 0x08u | 0x10u | 0x20u);
+
+    req_id = sceHttp2CreateRequestWithURL(tmpl_id, req->method, req->url, (uint64_t)req->body_len);
+    if (req_id < 0) {
+        snprintf(resp->error, sizeof(resp->error), "sceHttp2CreateRequest_0x%08x", (unsigned)req_id);
+        goto fail;
+    }
+
+    if (req->token && req->token[0] != '\0') {
+        char auth[320];
+        snprintf(auth, sizeof(auth), "Bearer %s", req->token);
+        rc = sceHttp2AddRequestHeader(req_id, "Authorization", auth, 0);
+        memset(auth, 0, sizeof(auth));
+        if (rc < 0) goto fail_rc;
+    }
+    rc = sceHttp2AddRequestHeader(req_id, "X-PS5-Version", PS5STATS_VERSION, 0);
+    if (rc < 0) goto fail_rc;
+    for (size_t i = 0; i < req->header_count; i++) {
+        if (req->headers[i].name && req->headers[i].value) {
+            rc = sceHttp2AddRequestHeader(req_id, req->headers[i].name, req->headers[i].value, 0);
+            if (rc < 0) goto fail_rc;
+        }
+    }
+    if (req->body_len > 0 || strcasecmp(req->method, "POST") == 0) {
+        rc = sceHttp2SetRequestContentLength(req_id, (uint64_t)req->body_len);
+        if (rc < 0) goto fail_rc;
+    }
+
+    rc = sceHttp2SendRequest(req_id, req->body, req->body_len);
+    if (rc < 0) goto fail_rc;
+
+    int status = 0;
+    rc = sceHttp2GetStatusCode(req_id, &status);
+    if (rc < 0) goto fail_rc;
+    resp->status_code = status;
+
+    size_t cap = 4096;
+    char *buf = (char *)malloc(cap);
+    if (!buf) {
+        snprintf(resp->error, sizeof(resp->error), "oom");
+        goto fail;
+    }
+    size_t total = 0;
+    while (total < PS5STATS_MAX_HTTP_RESP) {
+        if (total + 1 >= cap) {
+            size_t nc = cap * 2;
+            if (nc > PS5STATS_MAX_HTTP_RESP + 1) nc = PS5STATS_MAX_HTTP_RESP + 1;
+            char *p = (char *)realloc(buf, nc);
+            if (!p) {
+                free(buf);
+                snprintf(resp->error, sizeof(resp->error), "oom");
+                goto fail;
+            }
+            buf = p;
+            cap = nc;
+        }
+        int rd = sceHttp2ReadData(req_id, buf + total, cap - 1 - total);
+        if (rd <= 0) break;
+        total += (size_t)rd;
+    }
+    buf[total] = '\0';
+    resp->body = buf;
+    resp->body_len = total;
+    resp->used_insecure_fallback = 1;
+    g_insecure_fallback_used = 1;
+
+    sceHttp2DeleteRequest(req_id);
+    sceHttp2DeleteTemplate(tmpl_id);
+    sceHttp2Term(http_ctx_id);
+    sceSslTerm(ssl_ctx_id);
+    sceNetPoolDestroy(net_pool_id);
+    return 0;
+
+fail_rc:
+    snprintf(resp->error, sizeof(resp->error), "sceHttp2_0x%08x", (unsigned)rc);
+fail:
+    resp->transport_error = 1;
+    if (req_id >= 0) sceHttp2DeleteRequest(req_id);
+    if (tmpl_id >= 0) sceHttp2DeleteTemplate(tmpl_id);
+    if (http_ctx_id >= 0) sceHttp2Term(http_ctx_id);
+    if (ssl_ctx_id >= 0) sceSslTerm(ssl_ctx_id);
+    if (net_pool_id >= 0) sceNetPoolDestroy(net_pool_id);
+    return -1;
+}
+#endif
+
+int net_http_request(const net_request_t *req, net_response_t *resp) {
+    memset(resp, 0, sizeof(*resp));
+    if (!req || !req->method || !req->url) {
+        snprintf(resp->error, sizeof(resp->error), "invalid_request");
+        resp->transport_error = 1;
+        return -1;
+    }
+
+    ps5stats_url_parts_t up;
+    if (config_parse_url(req->url, &up, resp->error, sizeof(resp->error)) != 0) {
+        resp->transport_error = 1;
+        return -1;
+    }
+
+#ifdef HOST_TEST
+    if (g_test_transport) {
+        return g_test_transport(req, resp, g_test_transport_ctx);
+    }
+#endif
+
+    if (perform_http_primary(req, &up, resp) == 0) {
+        return 0;
+    }
+
+    if (req->insecure_tls && resp->tls_error) {
+        char prev_err[256];
+        snprintf(prev_err, sizeof(prev_err), "%s", resp->error);
+#ifndef HOST_TEST
+        ps5stats_log("WARNING insecure fallback used (reason %s)", prev_err);
+        net_response_free(resp);
+        memset(resp, 0, sizeof(*resp));
+        return perform_scehttp2_insecure(req, resp);
+#else
+        ps5stats_log("WARNING insecure fallback requested (reason %s), not available on host", prev_err);
+#endif
+    }
+
+    return -1;
+}
+
+static void net_sleep_sec(unsigned int sec) {
+#ifdef HOST_TEST
+    if (g_test_sleep) {
+        g_test_sleep(sec, g_test_sleep_ctx);
+        return;
+    }
+#endif
+    if (sec > 0) {
+        sleep(sec);
+    }
+}
+
+int net_http_request_retry(const ps5stats_config_t *cfg, const net_request_t *req, net_response_t *resp) {
+    static const unsigned int backoff_sec[PS5STATS_MAX_RETRIES] = { 2, 5, 10, 15, 20 };
+    int retries = cfg ? cfg->retries : PS5STATS_DEFAULT_RETRIES;
+    if (retries < 0) retries = 0;
+    if (retries > PS5STATS_MAX_RETRIES) retries = PS5STATS_MAX_RETRIES;
+
+    for (int attempt = 0; attempt <= retries; attempt++) {
+        net_response_free(resp);
+        if (net_http_request(req, resp) == 0) {
+            if (resp->status_code == 429 || resp->status_code >= 500) {
+                if (attempt >= retries) {
+                    return 0;
+                }
+            } else {
+                return 0;
+            }
+        } else {
+            if (attempt >= retries) {
+                return -1;
+            }
+        }
+
+        unsigned int wait_s = backoff_sec[attempt < PS5STATS_MAX_RETRIES ? attempt : (PS5STATS_MAX_RETRIES - 1)];
+        ps5stats_log("net: retrying %s %s in %us (attempt %d/%d)",
+                     req->method, req->url, wait_s, attempt + 1, retries);
+        net_sleep_sec(wait_s);
+    }
+    return -1;
+}

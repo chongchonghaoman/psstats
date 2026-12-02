@@ -1,0 +1,25 @@
+:root { color-scheme:dark; font-family:system-ui,sans-serif; background:#121314; color:#f4f5f7; }
+* { box-sizing:border-box; }
+body { margin:0; display:grid; min-height:100vh; min-height:100svh; place-items:center; }
+main { width:min(88vw,1180px); padding:clamp(24px,5vh,70px) 0; }
+header { display:flex; gap:.6em; align-items:center; font-size:clamp(20px,2.15vw,34px); margin-bottom:clamp(24px,4vh,54px); }
+header img { border-radius:10px; width:1.7em; height:1.7em; }
+#panel { display:grid; grid-template-columns:minmax(0,1fr) minmax(240px,.84fr); align-items:center; gap:clamp(28px,6vw,96px); padding-top:clamp(24px,5vh,64px); border-top:1px solid #414449; }
+#panel[hidden],#status:empty { display:none; }
+h1 { font-size:clamp(35px,4.6vw,76px); margin:0 0 .32em; letter-spacing:-.04em; line-height:1.1; }
+.lead,#status { font-size:clamp(19px,2.05vw,34px); line-height:1.5; margin:.5em 0 0; }
+.manual { margin-top:clamp(20px,4.4vh,52px); }
+.code-label,.website,.expires { color:#b9bdc5; font-size:clamp(15px,1.35vw,24px); margin:.3em 0; }
+.code { display:inline-block; font:600 clamp(27px,3.1vw,52px)/1.45 ui-monospace,monospace; letter-spacing:.08em; }
+.website { text-align:start; }
+.scan-area { text-align:center; }
+.qr { display:inline-block; width:min(100%,43vh); min-width:min(215px,100%); background:white; border-radius:12px; overflow:hidden; }
+.qr svg { display:block; width:100%; height:auto; }
+.expires { margin-top:12px; font-variant-numeric:tabular-nums; }
+#status { max-width:32em; border-top:1px solid #414449; padding-top:1em; }
+@media(max-width:650px) {
+  body { align-items:start; }
+  #panel { grid-template-columns:1fr; gap:22px; }
+  .manual { margin-top:17px; }
+  .qr { width:min(62vw,290px); }
+}

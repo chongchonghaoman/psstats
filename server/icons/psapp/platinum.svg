@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 63 100">
+  <defs>
+    <linearGradient id="pedestal">
+      <stop stop-color="#555c62"/>
+      <stop offset=".12" stop-color="#939ba1"/>
+      <stop offset=".29" stop-color="#f4f7f8"/>
+      <stop offset=".45" stop-color="#c9cfd2"/>
+      <stop offset=".58" stop-color="#8a9298"/>
+      <stop offset=".77" stop-color="#4f575d"/>
+      <stop offset=".94" stop-color="#b7bec2"/>
+      <stop offset="1" stop-color="#687177"/>
+    </linearGradient>
+    <linearGradient id="cradle" x1=".12" y1=".86" x2=".86" y2=".26">
+      <stop stop-color="#646d74"/>
+      <stop offset=".24" stop-color="#d4dadd"/>
+      <stop offset=".46" stop-color="#fbfcfc"/>
+      <stop offset=".68" stop-color="#c6d0d5"/>
+      <stop offset=".89" stop-color="#eef2f4"/>
+      <stop offset="1" stop-color="#8e999f"/>
+    </linearGradient>
+    <radialGradient id="orb" cx=".33" cy=".23" r=".79">
+      <stop stop-color="#f4f7f9"/>
+      <stop offset=".21" stop-color="#c6d0d6"/>
+      <stop offset=".46" stop-color="#929fa9"/>
+      <stop offset=".7" stop-color="#727e89"/>
+      <stop offset=".85" stop-color="#b9c4cb"/>
+      <stop offset="1" stop-color="#f4f7f8"/>
+    </radialGradient>
+    <path id="marks" d="m19.8 13.8 8.3.5-.2 8.4-8.4-.6z M37.7 13.9l5 8.2-9.8.8z
+      M20.3 27.4l7 7.5m.3-7.1-7.2 6.4 M42.1 30a4.4 4.6 8 1 1-8.8.9 4.4 4.6 8 1 1 8.8-.9z"/>
+  </defs>
+  <path fill="url(#pedestal)" d="M2.6 31.3c-1.5 12 .7 18.9 8.9 26.8 9.2 8.8 10.6 14.9 10.6 23.5 0 5.6-1.8 10.2-6.5 13.1-1.8 1.1-3.2 2.1-3.3 3.6 7.4 2.2 30.9 2.2 38.4 0-.1-1.5-1.5-2.5-3.3-3.6-4.7-2.9-6.5-7.5-6.5-13.1 0-8.6 1.4-14.7 10.6-23.5 8.2-7.9 10.4-14.8 8.9-26.8z"/>
+  <path fill="#40494f" d="M3.4 44.2c2.1 7.5 8.8 12.1 13.4 17.3 4.6 5.1 6.9 10.6 6.9 18.3 0 6.3-1.4 10.8-3.6 13.9 6.6-4.6 7.1-11.4 7.1-17.4C27.2 59.8 12 54 3.4 44.2zm56.2 0C51 54 35.8 59.8 35.8 76.3c0 6 .5 12.8 7.1 17.4-2.2-3.1-3.6-7.6-3.6-13.9 0-7.7 2.3-13.2 6.9-18.3 4.6-5.2 11.3-9.8 13.4-17.3z"/>
+  <circle cx="31.5" cy="25.8" r="25.4" fill="url(#orb)"/>
+  <path d="M8.6 19.1C11.9 7.9 23.7 0 35.4 2.5" fill="none" stroke="#f8fbfc" stroke-width="1.45"/>
+  <g fill="none" stroke-linejoin="round" stroke-width="1.9">
+    <use href="#marks" stroke="#59656f" transform="translate(.35 .8)" opacity=".78"/>
+    <use href="#marks" stroke="#f4f7f9"/>
+  </g>
+  <!-- Two polished arms wrap around the globe and taper into the stem. -->
+  <path fill="url(#cradle)" d="M6.2 16.5C2.2 21.6.3 27 .3 33.8c0 11.4 6.9 17.6 15.2 24.1C25.2 65.4 29.3 73.7 30 90h2.8c.6-16.3 4.9-24.6 14.5-32.1 8.5-6.5 15.4-12.7 15.4-24.1 0-6.8-1.9-12.2-5.9-17.3.8 2.6 1 5.3 1 8.1 0 10.6-7.2 19.1-17.4 23.3-4.2 1.8-7.5 4-8.9 7-1.4-3-4.7-5.2-8.9-7C12.4 43.7 5.2 35.2 5.2 24.6c0-2.8.2-5.5 1-8.1z"/>
+  <path d="M2.3 32.8c0 11.2 7.2 17.5 15.1 23.6 5.6 4.4 9.4 8.6 11.7 15.2m31.5-35.9c-.8 8.7-7.4 14.5-15.7 20.9-4.2 3.3-7.3 6.7-9.5 10.8" fill="none" stroke="#f9fbfc" stroke-width="1.45" opacity=".85"/>
+  <path d="M14.2 97.7c6.3-1.6 10.4-2.1 17.3-2.1 6.8 0 12.4.6 17.3 2.1" fill="none" stroke="#e5eaed" stroke-width="1.15"/>
+</svg>

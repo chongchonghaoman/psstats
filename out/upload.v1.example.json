@@ -1,0 +1,12 @@
+{
+  "url": "https://ps.metrolabs.mobi/api/ps5/upload",
+  "token": "REPLACE_ME",
+  "insecure_tls": false,
+  "retries": 3,
+  "timeout_sec": 30,
+  "chunk_bytes": 4194304,
+  "backup_saves": true,
+  "save_budget_mb": 700,
+  "exclude_titles": [],
+  "local_http": true
+}

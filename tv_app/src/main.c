@@ -1,0 +1,140 @@
+#include "cloud_sync.h"
+#include "collector.h"
+#include "common.h"
+#include "httpd.h"
+#include "tile.h"
+#include "tv_app.h"
+
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+#ifndef HOST_TEST
+#include <ps5/kernel.h>
+
+int sceNetCtlInit(void);
+int sceUserServiceInitialize(void *);
+int sceUserServiceTerminate(void);
+int sceSystemServiceLaunchWebBrowser(const char *uri, void *);
+#endif
+
+static tv_runtime_t g_rt;
+
+static void handle_stop_signal(int sig) {
+    (void)sig;
+    g_rt.stop_requested = 1;
+}
+
+int main(void) {
+    memset(&g_rt, 0, sizeof(g_rt));
+    g_rt.listen_fd = -1;
+    g_rt.pid = (long)getpid();
+    g_rt.started_at = time(NULL);
+    g_rt.netctl_rc = -1;
+    g_rt.usersvc_rc = -1;
+    g_rt.browser_rc = -1;
+    g_rt.tile_rc = -1;
+    pthread_mutex_init(&g_rt.mu, NULL);
+
+    signal(SIGPIPE, SIG_IGN);
+    signal(SIGHUP, SIG_IGN);
+    signal(SIGTERM, handle_stop_signal);
+    signal(SIGINT, handle_stop_signal);
+
+#ifndef HOST_TEST
+    syscall(SYS_thr_set_name, -1, "psstats.elf");
+#endif
+
+    (void)ps5stats_write_file(PSSTATS_TV_LOG_PATH, "", 0, 0);
+    ps5stats_log("psstats v%s starting (pid=%ld)", PSSTATS_TV_VERSION, g_rt.pid);
+
+#ifndef HOST_TEST
+    g_rt.fw_version = kernel_get_fw_version();
+    g_rt.netctl_rc = sceNetCtlInit();
+    g_rt.usersvc_rc = sceUserServiceInitialize(NULL);
+    if (g_rt.usersvc_rc != 0) {
+        ps5stats_log("sceUserServiceInitialize rc=0x%08x", (unsigned)g_rt.usersvc_rc);
+    }
+#else
+    g_rt.fw_version = 0x11600005u;
+    g_rt.netctl_rc = 0;
+    g_rt.usersvc_rc = 0;
+#endif
+
+    tv_get_local_ipv4(g_rt.ip, sizeof(g_rt.ip));
+    (void)collector_collect_profile(&g_rt.snap);
+
+    int listen_port = PSSTATS_TV_PORT;
+    int listen_fd = tv_httpd_listen(&listen_port);
+    if (listen_fd < 0) {
+        ps5stats_log("failed to bind HTTP server");
+        tv_notify("PSStats v" PSSTATS_TV_VERSION ": port bind failed");
+        tv_snapshot_free(&g_rt.snap);
+        if (g_rt.usersvc_rc == 0) {
+#ifndef HOST_TEST
+            (void)sceUserServiceTerminate();
+#endif
+        }
+        return 1;
+    }
+
+    g_rt.port = listen_port;
+    g_rt.listen_fd = listen_fd;
+    cloud_sync_init(&g_rt);
+
+    pthread_t http_tid, sync_tid;
+    if (pthread_create(&http_tid, NULL, tv_httpd_thread, &g_rt) != 0) {
+        close(listen_fd);
+        tv_snapshot_free(&g_rt.snap);
+        return 1;
+    }
+    if (pthread_create(&sync_tid, NULL, cloud_sync_thread, &g_rt) != 0) {
+        g_rt.stop_requested = 1;
+        pthread_join(http_tid, NULL);
+        tv_snapshot_free(&g_rt.snap);
+        return 1;
+    }
+
+    int trc = tv_install_media_tile(listen_port);
+    pthread_mutex_lock(&g_rt.mu);
+    g_rt.tile_rc = trc;
+    pthread_mutex_unlock(&g_rt.mu);
+
+    char toast[256];
+    snprintf(toast, sizeof(toast),
+             "PSStats v%s: %d games ready (http://%s:%d/)",
+             PSSTATS_TV_VERSION, g_rt.snap.games_count, g_rt.ip, listen_port);
+    tv_notify(toast);
+
+#ifndef HOST_TEST
+    char local_url[128];
+    snprintf(local_url, sizeof(local_url), "http://127.0.0.1:%d/", listen_port);
+    int brc = sceSystemServiceLaunchWebBrowser(local_url, NULL);
+    pthread_mutex_lock(&g_rt.mu);
+    g_rt.browser_rc = brc;
+    pthread_mutex_unlock(&g_rt.mu);
+    ps5stats_log("sceSystemServiceLaunchWebBrowser(%s) rc=0x%08x", local_url, (unsigned)brc);
+#else
+    const char *no_browser = getenv("PS5STATS_NO_BROWSER");
+    pthread_mutex_lock(&g_rt.mu);
+    g_rt.browser_rc = (no_browser && strcmp(no_browser, "1") == 0) ? 0 : 1;
+    pthread_mutex_unlock(&g_rt.mu);
+#endif
+
+    pthread_join(http_tid, NULL);
+    cloud_sync_shutdown();
+    pthread_join(sync_tid, NULL);
+
+    tv_snapshot_free(&g_rt.snap);
+#ifndef HOST_TEST
+    if (g_rt.usersvc_rc == 0) {
+        (void)sceUserServiceTerminate();
+    }
+#endif
+    pthread_mutex_destroy(&g_rt.mu);
+    ps5stats_log("psstats v%s exited", PSSTATS_TV_VERSION);
+    return 0;
+}

@@ -1,0 +1,49 @@
+/* These views are mounted only inside the PlayStation App shell. */
+.ps-store-head { display: flex; align-items: center; gap: 4px; min-height: 48px; margin-bottom: 22px; }
+.ps-store-head h1 { margin-inline-end: auto; }
+.ps-store-head h1 img { display: block; width: clamp(136px,40vw,184px); height: auto; }
+.ps-store-action { display: grid; place-items: center; width: 40px; height: 42px; color: var(--blue); }
+.ps-store-action img { width: 21px; height: 21px; object-fit: contain; }
+.ps-category-rail, .ps-news-filters {
+  display: flex; align-items: center; gap: 1px; padding: 4px; width: fit-content; max-width: 100%; overflow-x: auto;
+  background: #eff0f2; border-radius: 24px; white-space: nowrap; scrollbar-width: none;
+}
+.ps-category-rail::-webkit-scrollbar, .ps-news-rail::-webkit-scrollbar, .ps-pick-rail::-webkit-scrollbar { display: none; }
+.ps-category-rail a, .ps-news-filters a { padding: 7px 13px; font-size: 13px; font-weight: 650; border-radius: 20px; }
+.ps-category-rail [aria-current], .ps-news-filters [aria-current] { background: #d3d4d7; }
+.ps-store-feature { margin-block: 30px 42px; }
+.ps-store-feature img {
+  display: block; width: calc(100% + 2 * var(--gutter)); margin: 0 calc(-1 * var(--gutter)) 16px;
+  aspect-ratio: 16/9; object-fit: cover;
+}
+.ps-store-feature h2 { font-size: 23px; font-weight: 400; }
+.ps-store-feature p { margin-top: 4px; color: var(--dim); font-size: 13px; }
+.ps-store-feature .primary-button { min-height: 38px; padding: 0 17px; font-size: 14px; }
+.ps-picks h2 { margin-block-end: 12px; font-size: 18px; font-weight: 400; }
+.ps-pick-rail, .ps-news-rail {
+  display: grid; grid-auto-flow: column; overflow-x: auto; gap: 12px; scroll-snap-type: x mandatory; scrollbar-width: none;
+}
+.ps-pick-rail { grid-auto-columns: min(48%,220px); }
+.ps-pick-rail a, .ps-news-rail a { min-width: 0; scroll-snap-align: start; }
+.ps-pick-rail img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; }
+.ps-pick-rail span { display: block; padding-block: 7px; font-size: 14px; }
+.ps-news-rail { grid-auto-columns: min(76%,335px); margin: -4px -5px -7px; padding: 4px 5px 7px; scroll-padding-inline: 5px; }
+.ps-news-card { display: flex; flex-direction: column; overflow: hidden; background: white; }
+.ps-news-rail .ps-news-card { border-radius: 8px; box-shadow: var(--shadow); }
+.ps-publisher { display: flex; align-items: center; gap: 9px; padding: 11px; font-size: 14px; }
+.ps-publisher b { display: grid; place-items: center; width: 31px; height: 31px; border-radius: 6px; background: #00439c; color: white; }
+.ps-publisher time { display: block; margin-top: 1px; font-size: 10px; line-height: 1.3; color: var(--dim); }
+.ps-news-card img { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover; }
+.ps-news-card strong { padding: 10px 12px 14px; font-size: 15px; font-weight: 450; line-height: 1.35; }
+.ps-news-list { margin-top: 32px; }
+.ps-news-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ps-news-platforms { position: relative; }
+.ps-news-platforms summary { list-style: none; }
+.ps-news-platforms summary::-webkit-details-marker { display: none; }
+.ps-news-platforms > div { position: absolute; z-index: 2; top: calc(100% + 5px); inset-inline-end: 0; min-width: 100px; padding: 4px; border-radius: 8px; background: white; box-shadow: var(--shadow); }
+.ps-news-platforms a { display: block; padding: 8px 12px; font-size: 14px; }
+.ps-news-list .ps-news-card { padding-block: 0 22px; }
+.ps-news-list .ps-news-card + .ps-news-card { padding-top: 14px; border-top: 8px solid #f7f7f8; }
+.ps-news-list .ps-publisher { padding: 8px 0 16px; }
+.ps-news-list img { border-radius: 7px; }
+.ps-news-list strong { padding-inline: 0; font-size: 18px; }

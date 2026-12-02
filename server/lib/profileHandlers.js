@@ -1,0 +1,138 @@
+import { authenticateDevice } from "./devicePairing.js";
+import { HEX64_RE, isSameSiteSubmission, privateJsonResponse, readBodyWithLimit, resolveNowMs } from "./http.js";
+import { isValidGameId, MAX_PARTIAL_BYTES, MAX_PROFILE_BYTES, normalizePartial, normalizeProfile } from "./memberProfile.js";
+import { latestProfile, mergeMemberCovers, readMemberCovers, savePartial, saveProfile } from "./memberStore.js";
+import { readObjectBytes, storeContentObject } from "./objects.js";
+import { hasKey, resolveStore } from "./store.js";
+import { authenticateViewRequest } from "./viewAuth.js";
+import { detectStrictImageType } from "./viewHandlers.js";
+
+const fail = (code, error) => privateJsonResponse(code, {ok: false, error});
+export const MAX_COVER_BYTES = 2 * 1024 * 1024;
+const MAX_COVER_CHECK_ITEMS = 500;
+const MAX_COVER_CHECK_BYTES = 128 * 1024;
+
+async function capture(request, store, account, nowMs, deviceUpload = false) {
+  if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    return fail(415, "json_required");
+  }
+  const playtimeHeader = deviceUpload && request.headers.get("x-ps5stats-sync") === "playtime";
+  const body = await readBodyWithLimit(request, playtimeHeader ? MAX_PARTIAL_BYTES : MAX_PROFILE_BYTES);
+  if (body.error) return fail(body.status, body.error);
+  let profile, playtime;
+  try {
+    const input = JSON.parse(body.buffer.toString("utf8"));
+    playtime = deviceUpload && input?.schema === "ps5stats.playtime/1";
+    if (playtimeHeader && !playtime) return fail(400, "invalid_profile");
+    if (playtime && body.buffer.byteLength > MAX_PARTIAL_BYTES) return fail(413, "body_too_large");
+    profile = playtime ? normalizePartial(input) : normalizeProfile(input);
+  } catch {
+    return fail(400, "invalid_profile");
+  }
+  if (deviceUpload && !profile.games.length) return fail(400, "invalid_profile");
+  const save = playtime ? savePartial : saveProfile;
+  const result = await save(store, account, profile, nowMs);
+  return result.error ? fail(result.status, result.error)
+    : privateJsonResponse(200, {ok: true, capturedAt: result.capturedAt, games: result.games});
+}
+
+export async function handleMemberProfile(request, env, store, now = Date.now) {
+  if (!["GET", "POST"].includes(request.method)) {
+    return privateJsonResponse(405, {error: "method_not_allowed"}, {Allow: "GET, POST"});
+  }
+  const auth = authenticateViewRequest(request, env, now);
+  if (!auth.ok) return auth.response;
+  const root = resolveStore(store);
+  if (request.method === "GET") {
+    const profile = await latestProfile(root, auth.account);
+    if (!profile) return fail(404, "no_profile");
+    return privateJsonResponse(200, profile, {"Content-Disposition": 'attachment; filename="ps5-profile.json"'});
+  }
+  if (!isSameSiteSubmission(request)) return fail(403, "cross_origin");
+  return capture(request, root, auth.account, auth.nowMs);
+}
+
+async function requireDevicePost(request, env, store, now) {
+  if (request.method !== "POST") return {errorResponse: privateJsonResponse(405, {error: "method_not_allowed"}, {Allow: "POST"})};
+  const root = resolveStore(store);
+  const auth = await authenticateDevice(request, env, root, now);
+  if (!auth.ok) return {errorResponse: fail(auth.status, auth.error)};
+  return {root, account: auth.account};
+}
+
+export async function handleDeviceSync(request, env, store, now = Date.now) {
+  const gate = await requireDevicePost(request, env, store, now);
+  if (gate.errorResponse) return gate.errorResponse;
+  return capture(request, gate.root, gate.account, resolveNowMs(now), true);
+}
+
+/** Check which synced game covers already exist on server and link reusable image blobs. */
+export async function handleDeviceCoverCheck(request, env, store, now = Date.now) {
+  const gate = await requireDevicePost(request, env, store, now);
+  if (gate.errorResponse) return gate.errorResponse;
+  if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    return fail(415, "json_required");
+  }
+  const body = await readBodyWithLimit(request, MAX_COVER_CHECK_BYTES);
+  if (body.error) return fail(body.status, body.error);
+  let parsed;
+  try { parsed = JSON.parse(body.buffer.toString("utf8")); } catch { return fail(400, "invalid_covers"); }
+  if (!parsed || !Array.isArray(parsed.covers) || parsed.covers.length > MAX_COVER_CHECK_ITEMS) {
+    return fail(400, "invalid_covers");
+  }
+  const items = new Map();
+  for (const row of parsed.covers) {
+    const id = typeof row?.titleId === "string" ? row.titleId.trim().toUpperCase() : "";
+    const hash = typeof row?.sha256 === "string" ? row.sha256.trim().toLowerCase() : "";
+    if (!isValidGameId(id) || !HEX64_RE.test(hash)) return fail(400, "invalid_covers");
+    items.set(id, hash);
+  }
+  const current = await readMemberCovers(gate.root, gate.account);
+  const memberHashes = new Set(Object.values(current));
+  const uniqueHashes = [...new Set(items.values())];
+  const presentMap = new Map();
+  for (let i = 0; i < uniqueHashes.length; i += 32) {
+    const batch = uniqueHashes.slice(i, i + 32);
+    const flags = await Promise.all(batch.map(async h => {
+      if (!(await hasKey(gate.root, `objmeta/${h}.json`))) return false;
+      if (memberHashes.has(h)) return true;
+      const buf = await readObjectBytes(gate.root, h);
+      return Boolean(buf && detectStrictImageType(buf));
+    }));
+    batch.forEach((h, idx) => presentMap.set(h, flags[idx]));
+  }
+  const linked = {};
+  const missing = [];
+  for (const [id, hash] of items) {
+    if (presentMap.get(hash)) {
+      if (current[id] !== hash) linked[id] = hash;
+    } else {
+      missing.push(id);
+    }
+  }
+  if (Object.keys(linked).length) await mergeMemberCovers(gate.root, gate.account, linked);
+  return privateJsonResponse(200, {ok: true, missing});
+}
+
+/** Receive and store an authenticated PS5 game cover icon for a paired member. */
+export async function handleDeviceCoverUpload(request, env, store, now = Date.now) {
+  const gate = await requireDevicePost(request, env, store, now);
+  if (gate.errorResponse) return gate.errorResponse;
+  const titleId = (request.headers.get("x-ps5stats-title-id") || "").trim().toUpperCase();
+  if (!isValidGameId(titleId)) return fail(400, "invalid_title_id");
+  const hash = (request.headers.get("x-object-sha256") || "").trim().toLowerCase();
+  if (!HEX64_RE.test(hash)) return fail(400, "invalid_hash");
+  const body = await readBodyWithLimit(request, MAX_COVER_BYTES);
+  if (body.error) return fail(body.status, body.error);
+  if (!detectStrictImageType(body.buffer)) return fail(415, "invalid_image");
+  const result = await storeContentObject(gate.root, env, {
+    hash,
+    rawSize: body.buffer.byteLength,
+    encoding: "identity",
+    encodedBuf: body.buffer,
+    nowMs: resolveNowMs(now),
+  });
+  if (!result.ok) return fail(result.status, result.error);
+  await mergeMemberCovers(gate.root, gate.account, {[titleId]: hash});
+  return privateJsonResponse(200, {ok: true, titleId, sha256: hash, bytes: result.bytes, existing: result.existing});
+}

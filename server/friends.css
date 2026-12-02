@@ -1,0 +1,48 @@
+.friends-page { max-width: 720px; color: var(--ink); }
+.friends-link[aria-current="page"] { color: var(--blue); }
+.friends-header { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 10px 0 24px; }
+.friends-header h1 { margin: 0 0 6px; }
+.friends-share { color: var(--dim); font-size: 14px; }
+.friends-share code, .friends-profile code { display: inline-block; user-select: all; overflow-wrap: anywhere; }
+.friends-share code { color: var(--ink); }
+.friends-tabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); }
+.friends-tabs button { min-height: 44px; border-bottom: 2px solid transparent; color: var(--dim); font-weight: 600; }
+.friends-tabs button[aria-pressed="true"] { color: var(--ink); border-color: var(--blue); }
+.friends-tabs [data-count]:not(:empty) { background: var(--panel-2); color: var(--ink); border-radius: 14px; padding: 2px 7px; margin-inline-start: 3px; font-size: 12px; }
+.friends-status { margin-block: 12px; color: var(--blue); font-size: 14px; }
+.friends-status:empty { margin-block: 0; }
+.friends-status[data-kind="error"] { color: var(--error); }
+.friends-body { padding-block: 14px 24px; }
+.friends-section { margin: 8px 0 22px; }
+.friends-section h2 { margin: 0 0 8px; font-size: 18px; }
+.friends-list { margin: 0; padding: 0; list-style: none; }
+.friends-person { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 11px 0; border-bottom: 1px solid var(--soft-line); }
+.friends-person-main { display: flex; flex: 1 1 185px; align-items: center; gap: 12px; min-width: 0; min-height: 48px; text-align: start; }
+.friends-person-name { display: grid; gap: 3px; min-width: 0; }
+.friends-person-name strong, .friends-person-name small { overflow-wrap: anywhere; }
+.friends-person-name small, .friends-state, .friends-profile code { color: var(--dim); font-size: 14px; }
+.friends-avatar { display: grid; flex: none; place-items: center; width: 46px; height: 46px; border-radius: 50%; color: white; font-weight: 650; }
+.swatch-0 { background: #395a87; } .swatch-1 { background: #655286; } .swatch-2 { background: #296b68; }
+.swatch-3 { background: #805034; } .swatch-4 { background: #884963; }
+.friends-avatar-large { width: 80px; height: 80px; margin: 0 auto 14px; font-size: 27px; }
+.friends-actions, .friends-search > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.friends-primary, .friends-secondary, .friends-back { display: inline-flex; justify-content: center; align-items: center; gap: 6px; min-height: 44px; font-weight: 600; }
+.friends-primary, .friends-secondary { border-radius: 24px; padding: 8px 17px; font-size: 14px; text-align: center; }
+.friends-primary { background: var(--button); color: var(--on-button); }
+.friends-secondary { background: var(--panel-2); color: var(--ink); }
+.friends-back { color: var(--blue); font-size: 14px; }
+.friends-empty { padding-block: 17px; color: var(--dim); }
+.friends-profile { text-align: center; padding: 14px 0 26px; }
+.friends-profile h2 { margin: 0 0 4px; font-size: 23px; }
+.friends-profile .friends-state { margin-top: 6px; }
+.friends-profile .friends-actions { justify-content: center; margin-top: 22px; }
+.friends-search { display: grid; gap: 8px; margin: 8px 0 16px; }
+.friends-search label { font-size: 15px; }
+.friends-search input { flex: 1 1 170px; min-width: 0; min-height: 44px; padding: 9px 13px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit; }
+@media (max-width: 520px) {
+  .friends-header { align-items: flex-start; }
+  .friends-header > .friends-primary { flex: 0 1 auto; }
+  .friends-share code { display: block; }
+  .friends-person-main { flex-basis: 165px; }
+  .friends-person > .friends-actions { margin-inline-start: auto; }
+}

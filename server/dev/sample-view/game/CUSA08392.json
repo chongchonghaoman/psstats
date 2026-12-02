@@ -1,0 +1,33 @@
+{
+  "schema": "ps5stats.view/1",
+  "generatedAt": "2026-12-01T08:30:00.000Z",
+  "titleId": "CUSA08392",
+  "name": "Bloodborne 血源诅咒",
+  "platform": "ps4",
+  "icon": null,
+  "playtimeSec": 68700,
+  "lastPlayed": "2026-11-18T14:05:00.000Z",
+  "npwr": "NPWR13872_00",
+  "trophyOnly": false,
+  "dailyPlaytime": [
+    { "date": "2026-11-16", "seconds": 7200 },
+    { "date": "2026-11-17", "seconds": 5400 },
+    { "date": "2026-11-18", "seconds": 9600 }
+  ],
+  "sessions": [
+    { "start": "2026-11-18T11:25:00.000Z", "end": "2026-11-18T14:05:00.000Z", "durationSec": 9600, "event": "ApplicationSessionEnd", "crash": false },
+    { "start": "2026-11-17T13:10:00.000Z", "end": "2026-11-17T14:40:00.000Z", "durationSec": 5400, "event": "ApplicationSessionCrash", "crash": true }
+  ],
+  "trophies": {
+    "supported": false,
+    "note": "PS4 奖杯暂不支持",
+    "setName": null,
+    "setIcon": null,
+    "earned": 0,
+    "total": 0,
+    "progress": 0,
+    "counts": { "platinum": 0, "gold": 0, "silver": 0, "bronze": 0 },
+    "list": [],
+    "debugKeys": { "conf": [], "meta": [] }
+  }
+}
