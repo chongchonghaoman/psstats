@@ -1,4 +1,4 @@
-const CACHE_NAME = "ps5stats-shell-gsap-2";
+const CACHE_NAME = "ps5stats-shell-gsap-3";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -7,7 +7,7 @@ const SHELL_ASSETS = [
   "./privacy.html",
   "./terms.html",
   "./public-info.css?v=psapp-5",
-  "./app.js?v=gsap-2",
+  "./app.js?v=gsap-3",
   "./profile-editor.js?v=gsap-2",
   "./profile-editor.css?v=profile-1",
   "./profile-avatar.js?v=profile-1",

@@ -259,13 +259,11 @@ function profilePanel() {
     <a class="profile-cups tap-card" href="#/trophies"><span>${h(t("ui.myTrophies"))} ${icon("right", 16)}</span>${grades(lib.totals, true)}</a></div>`;
 }
 function profilePage() {
-  const links = [["stats","chart","ui.stats"],["trophies","trophies","ui.myTrophies"]];
+  const links = [["games","games","ui.games"],["stats","chart","ui.stats"],["trophies","trophies","ui.myTrophies"]];
   if (!isDemo) links.push(["recap","clock","ui.recap"],["timeline","trophies","ui.timeline"],["connect","sync","ui.connect"]);
   return `<div class="page-heading"><h1>${h(t("ui.profile"))}</h1><div class="profile-heading-actions">${editProfileLink("profile-edit-link")}${psTheme() ? buttonIcon("settings", t("ui.settings"), "settings") : ""}</div></div>
     ${profilePanel()}<div class="profile-shortcuts">${links.map(([page,glyph,key]) =>
-      `<a class="tap-card" href="#/${page}">${icon(glyph,17)}<span>${h(t(key))}</span>${icon("right",14)}</a>`).join("")}</div>
-    ${sectionHead(t("games.myGames"), "#/games", t("ui.games"))}
-    <div class="summary-grid">${state.library.games.map(recentCard).join("") || empty("games", t("games.emptyLibrary"))}</div>`;
+      `<a class="tap-card" href="#/${page}">${icon(glyph,17)}<span>${h(t(key))}</span>${icon("right",14)}</a>`).join("")}</div>`;
 }
 function appPlayFeed(recent, emptyFeed) {
   if (!recent.length) return `${emptyFeed}${newsSection()}`;
@@ -357,10 +355,19 @@ function searchResults() {
   }
   const fold = str => String(str || "").normalize("NFKC").toLocaleLowerCase(locale());
   const q = fold(state.query.trim());
-  const list = state.library.games.filter(g => !q || fold(g.name).includes(q) || fold(g.titleId).includes(q) || fold(g.npwr).includes(q));
-  const label = q ? t("games.searchResults", { count: number(list.length) }) : `${t("games.allSyncedGames")} · ${fmtNumber(list.length)}`;
+  if (!q) {
+    const count = state.library.games.length;
+    return empty(
+      "search",
+      t(count ? "games.searchMyGames" : "games.noSearchGames"),
+      count ? `${t("games.allSyncedGames")} · ${fmtNumber(count)}` : "",
+      count ? `<a class="text-link" href="#/games">${h(t("ui.games"))} ${icon("right", 15)}</a>` : ""
+    );
+  }
+  const list = state.library.games.filter(g => fold(g.name).includes(q) || fold(g.titleId).includes(q) || fold(g.npwr).includes(q));
+  const label = t("games.searchResults", { count: number(list.length) });
   return `<p class="count-label">${h(label)}</p>${list.length ? `<div class="summary-grid">${list.map(recentCard).join("")}</div>` :
-    empty("search", q ? t("games.noMatch") : t("games.noSearchGames"), q ? t("games.tryOtherWords") : "")}`;
+    empty("search", t("games.noMatch"), t("games.tryOtherWords"))}`;
 }
 function searchPage() {
   const catalogMode = state.searchScope === "catalog" && !isDemo;
