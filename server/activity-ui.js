@@ -1,5 +1,5 @@
 import {cup, icon} from "./icons.js?v=psapp-5";
-import {t, fmtNumber, duration, gradeLabel, formatDate} from "./i18n.js?v=profile-1";
+import {t, fmtNumber, duration, gradeLabel, formatDate} from "./i18n.js?v=gsap-1";
 
 const escape = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const bdi = v => `<bdi>${escape(v)}</bdi>`;

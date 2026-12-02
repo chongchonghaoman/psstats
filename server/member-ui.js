@@ -1,4 +1,4 @@
-import {t, locale, languagePicker, appearancePicker, stamp} from "./i18n.js?v=landing-1";
+import {t, locale, languagePicker, appearancePicker, stamp} from "./i18n.js?v=gsap-1";
 import {startPairScanner} from "./pair-scanner.js?v=psapp-5";
 import {icon} from "./icons.js?v=psapp-5";
 
@@ -122,88 +122,192 @@ function mountGoogle(panel, submitCredential) {
   showButton();
 }
 
-function previewCardMarkup() {
-  return `<div class="landing-preview" aria-hidden="true">
-    <div class="landing-preview-head">
-      <div class="landing-preview-user"><img src="./icons/icon-32.png?v=blue-logo-1" width="22" height="22" alt=""><span>User1</span></div>
-      <span class="landing-preview-badge">PS5</span>
-    </div>
-    <div class="landing-preview-game">
-      <img src="./icons/games/astro.webp" width="60" height="60" alt="">
-      <div class="landing-preview-meta">
-        <strong>ASTRO BOT</strong>
-        <span>${msg("preview_playtime")}</span>
+let activeAuthCleanup = null;
+
+function showcaseMarkup(pendingCode) {
+  if (pendingCode) return "";
+  return `
+  <section class="lp-hero">
+    <div class="lp-hero-copy">
+      <span class="auth-pill lp-anim">${msg("landing_badge")}</span>
+      <h1 class="lp-title lp-anim">${msg("landing_headline")}</h1>
+      <p class="lp-sub lp-anim">${msg("landing_sub")}</p>
+      <div class="lp-actions lp-anim">
+        <button type="button" class="lp-btn-primary" data-jump-auth>${msg("cta_auth")} <span aria-hidden="true">↓</span></button>
+        <a class="github-link-pill" href="${REPO_URL}" target="_blank" rel="noopener noreferrer">${GITHUB_SVG}<span>${msg("github")}</span><span aria-hidden="true">↗</span></a>
+        <a class="lp-text-link" href="#sec-sync" data-jump-sync>${msg("cta_sync")}</a>
       </div>
     </div>
-    <div class="landing-preview-trophies">
-      <span class="lp-cup is-zero"><img src="./icons/psapp/platinum.svg" width="18" height="18" alt=""><span>0</span></span>
-      <span class="lp-cup"><img src="./icons/psapp/gold.svg" width="18" height="18" alt=""><span>0</span></span>
-      <span class="lp-cup"><img src="./icons/psapp/silver.svg" width="18" height="18" alt=""><span>0</span></span>
-      <span class="lp-cup"><img src="./icons/psapp/bronze.svg" width="18" height="18" alt=""><span>2</span></span>
+    <div class="lp-hero-stage" aria-hidden="true">
+      <div class="lp-phone lp-p-left" data-depth="-36"><img src="./branding/showcase/dark.webp" alt=""></div>
+      <div class="lp-phone lp-p-center" data-depth="-16"><img src="./branding/showcase/psapp.webp" alt=""></div>
+      <div class="lp-phone lp-p-right" data-depth="-48"><img src="./branding/showcase/recent.webp" alt=""></div>
     </div>
-  </div>`;
+  </section>
+
+  <section class="lp-sec" id="sec-cards">
+    <div class="lp-sec-k">${msg("sec1_k")}</div>
+    <h2 class="lp-sec-h">${msg("sec1_h")}</h2>
+    <p class="lp-sec-p">${msg("sec1_p")}</p>
+    <div class="lp-split">
+      <div class="lp-cards">
+        <article class="lp-fcard">
+          <h3>${msg("card1_t")}</h3>
+          <p>${msg("card1_d")}</p>
+        </article>
+        <article class="lp-fcard">
+          <h3>${msg("card2_t")}</h3>
+          <p>${msg("card2_d")}</p>
+          <div class="landing-preview-trophies" aria-hidden="true">
+            <span class="lp-cup is-zero"><img src="./icons/psapp/platinum.svg" width="18" height="18" alt=""><span>0</span></span>
+            <span class="lp-cup"><img src="./icons/psapp/gold.svg" width="18" height="18" alt=""><span>0</span></span>
+            <span class="lp-cup"><img src="./icons/psapp/silver.svg" width="18" height="18" alt=""><span>0</span></span>
+            <span class="lp-cup"><img src="./icons/psapp/bronze.svg" width="18" height="18" alt=""><span>2</span></span>
+          </div>
+        </article>
+        <article class="lp-fcard">
+          <h3>${msg("card3_t")}</h3>
+          <p>${msg("card3_d")}</p>
+        </article>
+      </div>
+      <div class="lp-dual" aria-hidden="true">
+        <div class="lp-phone lp-phone-sm"><img src="./branding/showcase/recent.webp" loading="lazy" alt=""></div>
+        <div class="lp-phone lp-phone-sm"><img src="./branding/showcase/trophies.webp" loading="lazy" alt=""></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="lp-sec" id="sec-sync">
+    <div class="lp-sec-k">${msg("sec2_k")}</div>
+    <h2 class="lp-sec-h">${msg("sec2_h")}</h2>
+    <p class="lp-sec-p">${msg("sec2_p")}</p>
+    <svg class="lp-pipe-svg" viewBox="0 0 900 42" aria-hidden="true">
+      <line x1="30" y1="21" x2="870" y2="21" stroke="var(--line)" stroke-width="3" stroke-linecap="round"/>
+      <path class="lp-sync-path" d="M 30 21 L 870 21" stroke="var(--blue)" stroke-width="3" stroke-linecap="round" fill="none"/>
+      <circle cx="30" cy="21" r="7" fill="var(--blue)"/>
+      <circle cx="310" cy="21" r="7" fill="var(--blue)"/>
+      <circle cx="590" cy="21" r="7" fill="var(--blue)"/>
+      <circle cx="870" cy="21" r="7" fill="#2fcf86"/>
+    </svg>
+    <div class="lp-step-grid" role="group" aria-label="${msg("sec2_h")}">
+      <button type="button" class="lp-step-btn" data-lp-step="0" aria-pressed="true">
+        <small>${msg("step1_k")}</small><strong>${msg("step1_t")}</strong><span>${msg("step1_d")}</span>
+      </button>
+      <button type="button" class="lp-step-btn" data-lp-step="1" aria-pressed="false">
+        <small>${msg("step2_k")}</small><strong>${msg("step2_t")}</strong><span>${msg("step2_d")}</span>
+      </button>
+      <button type="button" class="lp-step-btn" data-lp-step="2" aria-pressed="false">
+        <small>${msg("step3_k")}</small><strong>${msg("step3_t")}</strong><span>${msg("step3_d")}</span>
+      </button>
+    </div>
+    <div class="lp-sync-detail" data-sync-detail>
+      <div><strong data-sync-title>${msg("step1_detail_t")}</strong><p data-sync-desc>${msg("step1_detail_d")}</p></div>
+      <div class="lp-sync-code" data-sync-code dir="ltr">WXYZ 2345</div>
+    </div>
+  </section>
+
+  <section class="lp-sec" id="sec-themes">
+    <div class="lp-sec-k">${msg("sec3_k")}</div>
+    <h2 class="lp-sec-h">${msg("sec3_h")}</h2>
+    <p class="lp-sec-p">${msg("sec3_p")}</p>
+    <div class="lp-theme-bar" role="group" aria-label="${msg("sec3_h")}">
+      <button type="button" class="lp-tpill" data-lp-theme="playstation" aria-pressed="false">${msg("theme_ps")}</button>
+      <button type="button" class="lp-tpill" data-lp-theme="dark" aria-pressed="false">${msg("theme_dark")}</button>
+      <button type="button" class="lp-tpill" data-lp-theme="light" aria-pressed="false">${msg("theme_light")}</button>
+    </div>
+    <div class="lp-theme-stage">
+      <div class="lp-phone lp-stage-phone"><img data-stage-img src="./branding/showcase/dark.webp" loading="lazy" alt=""></div>
+      <div>
+        <h3 class="lp-stage-title" data-stage-title>${msg("stage_dark_t")}</h3>
+        <p class="lp-stage-desc" data-stage-desc>${msg("stage_dark_d")}</p>
+        <div class="lp-bento">
+          <div><strong>${msg("bento1_t")}</strong><span>${msg("bento1_d")}</span></div>
+          <div><strong>${msg("bento2_t")}</strong><span>${msg("bento2_d")}</span></div>
+          <div><strong>${msg("bento3_t")}</strong><span>${msg("bento3_d")}</span></div>
+          <div><strong>${msg("bento4_t")}</strong><span>${msg("bento4_d")}</span></div>
+        </div>
+      </div>
+    </div>
+  </section>`;
 }
 
 export function mountAuth(container, {mode="login", pendingCode="", authUnavailable=false, onAuthenticated}) {
+  activeAuthCleanup?.();
+  activeAuthCleanup = null;
   const register = mode === "register";
   const tail = pendingCode ? "/"+encodeURIComponent(pendingCode) : "";
   const target = page => "#/"+page+tail;
-  container.innerHTML = `<main class="auth-screen"><div class="auth-shell${pendingCode ? " is-pending-code" : ""}">
-    <section class="auth-showcase" aria-label="${t("ui.title")}">
-      <div class="showcase-brand">
-        <img class="member-logo" src="./icons/icon-192.png?v=blue-logo-1" width="52" height="52" alt="">
-        <div class="showcase-brand-copy">
-          <strong>${t("ui.title")}</strong>
-          <span class="auth-pill">${msg("landing_badge")}</span>
+  const compact = Boolean(pendingCode);
+  const authHeadingTag = compact ? "h1" : "h2";
+
+  container.innerHTML = `<div class="lp-root${compact ? " is-compact" : ""}">
+    ${compact ? "" : `<header class="lp-nav">
+      <div class="lp-nav-in">
+        <a class="lp-brand" href="#top"><img src="./icons/icon-192.png?v=blue-logo-1" width="34" height="34" alt=""><span>${t("ui.title")}</span></a>
+        <div class="lp-nav-tools">
+          <div class="auth-preferences lp-nav-prefs">${appearancePicker(true)}${languagePicker()}</div>
+          <a class="github-link-pill lp-nav-gh" href="${REPO_URL}" target="_blank" rel="noopener noreferrer">${GITHUB_SVG}<span>${msg("github")}</span><span aria-hidden="true">↗</span></a>
+          <button type="button" class="lp-nav-cta" data-jump-auth>${msg("nav_auth")}</button>
         </div>
       </div>
-      <p class="landing-headline">${msg("landing_headline")}</p>
-      <p class="landing-sub">${msg("landing_sub")}</p>
-      ${previewCardMarkup()}
-      <ul class="landing-steps">
-        <li>${msg("landing_step_qr")}</li>
-        <li>${msg("landing_step_sync")}</li>
-        <li>${msg("landing_step_themes")}</li>
-      </ul>
-      <div class="landing-actions">
-        <a class="github-link-pill" href="${REPO_URL}" target="_blank" rel="noopener noreferrer">${GITHUB_SVG}<span>${msg("github")}</span><span aria-hidden="true">↗</span></a>
-        ${pendingCode ? "" : consoleDownloadLink("landing-dl-link")}
-      </div>
-    </section>
-    <section class="member-card member-auth" aria-labelledby="auth-title">
-      <div class="member-auth-toolbar">
-        <div class="auth-mobile-brand">
-          <img class="member-logo" src="./icons/icon-192.png?v=blue-logo-1" width="44" height="44" alt="">
-          <span class="member-product">${t("ui.title")}</span>
-        </div>
-        <div class="auth-preferences">${appearancePicker(true)}${languagePicker()}</div>
-      </div>
-      <h1 id="auth-title">${register?msg("register_title"):msg("login_title")}</h1>
-      ${authUnavailable ? `<p class="member-intro" role="status">${msg("auth_unavailable")} <button type="button" class="member-text-button" data-action="retry">${t("ui.retry")}</button></p>` : ""}
-      ${pendingCode ? `<p class='member-intro'>${msg("pending_intro")}</p>` : ""}
-      ${!register ? `<section class="google-auth" data-google hidden><div data-google-button></div>
-        <p role="status" aria-live="polite"></p><button type="button" class="member-text-button" data-google-retry hidden>${msg("google_retry")}</button>
-        <div class="auth-divider">${msg("or")}</div></section>` : ""}
-      <form class="member-form" novalidate>
-      <label>${register ? msg("username") : msg("identity")}<input name="identity" dir="auto" maxlength="64" autocomplete="username" required></label>
-      <label>${msg("password")}<input name="password" id="passInput" type="password" autocomplete="${register?"new-password":"current-password"}" ${register?`minlength="8" maxlength="256" placeholder="${msg("password_hint")}"`:""} required></label>
-      <p class="member-status" role="alert" aria-live="polite"></p><button type="submit" class="member-primary">${register?msg("register_submit"):msg("login_submit")}</button>
-      ${!register ? `<div data-identity-choice hidden><button type="submit" class="member-secondary" data-identity-kind="username">${msg("login_by_username")}</button>
-        <button type="submit" class="member-secondary" data-identity-kind="loginId">${msg("login_by_id")}</button></div>` : ""}</form>
-      ${!register ? `<a class="member-secondary auth-register" href="${target("register")}">${msg("create_account")}</a>` : ""}
-      ${register ? `<nav class="member-auth-links" aria-label="${msg("account_options")}"><a href="${target("login")}">${msg("go_login")}</a></nav>` : ""}
-      ${pendingCode ? "" : `<div class="member-auth-links member-auth-dl">${consoleDownloadLink("text-link")}</div>`}
-      <footer class="public-links">
-        <a class="public-github" href="${REPO_URL}" target="_blank" rel="noopener noreferrer">${GITHUB_SVG}<span>${msg("github")}</span></a>
-        <a href="/about.html">${msg("about")}</a><a href="/privacy.html">${msg("privacy")}</a><a href="/terms.html">${msg("terms")}</a>
-      </footer>
-    </section>
-  </div></main>`;
+    </header>`}
+    <main class="lp-wrap" id="top">
+      ${showcaseMarkup(pendingCode)}
+      <section class="lp-auth-band${compact ? " is-only" : ""}" id="auth-panel">
+        ${compact ? "" : `<div class="lp-auth-copy">
+          <div class="lp-sec-k">${msg("auth_sec_k")}</div>
+          <h2 class="lp-sec-h">${msg("auth_sec_h")}</h2>
+          <p class="lp-sec-p">${msg("auth_sec_p")}</p>
+          <div class="lp-actions lp-auth-links-row">
+            <a class="github-link-pill" href="${REPO_URL}" target="_blank" rel="noopener noreferrer">${GITHUB_SVG}<span>GitHub · chongchonghaoman/psstats</span><span aria-hidden="true">↗</span></a>
+            ${consoleDownloadLink("lp-text-link")}
+          </div>
+        </div>`}
+        <section class="member-card member-auth" aria-labelledby="auth-title">
+          <div class="member-auth-toolbar">
+            <div class="auth-mobile-brand">
+              <img class="member-logo" src="./icons/icon-192.png?v=blue-logo-1" width="44" height="44" alt="">
+              <span class="member-product">${t("ui.title")}</span>
+            </div>
+            <div class="auth-preferences">${appearancePicker(true)}${languagePicker()}</div>
+          </div>
+          <${authHeadingTag} id="auth-title">${register?msg("register_title"):msg("login_title")}</${authHeadingTag}>
+          ${authUnavailable ? `<p class="member-intro" role="status">${msg("auth_unavailable")} <button type="button" class="member-text-button" data-action="retry">${t("ui.retry")}</button></p>` : ""}
+          ${pendingCode ? `<p class='member-intro'>${msg("pending_intro")}</p>` : ""}
+          ${!register ? `<section class="google-auth" data-google hidden><div data-google-button></div>
+            <p role="status" aria-live="polite"></p><button type="button" class="member-text-button" data-google-retry hidden>${msg("google_retry")}</button>
+            <div class="auth-divider">${msg("or")}</div></section>` : ""}
+          <form class="member-form" novalidate>
+          <label>${register ? msg("username") : msg("identity")}<input name="identity" dir="auto" maxlength="64" autocomplete="username" required></label>
+          <label>${msg("password")}<input name="password" id="passInput" type="password" autocomplete="${register?"new-password":"current-password"}" ${register?`minlength="8" maxlength="256" placeholder="${msg("password_hint")}"`:""} required></label>
+          <p class="member-status" role="alert" aria-live="polite"></p><button type="submit" class="member-primary">${register?msg("register_submit"):msg("login_submit")}</button>
+          ${!register ? `<div data-identity-choice hidden><button type="submit" class="member-secondary" data-identity-kind="username">${msg("login_by_username")}</button>
+            <button type="submit" class="member-secondary" data-identity-kind="loginId">${msg("login_by_id")}</button></div>` : ""}</form>
+          ${!register ? `<a class="member-secondary auth-register" href="${target("register")}">${msg("create_account")}</a>` : ""}
+          ${register ? `<nav class="member-auth-links" aria-label="${msg("account_options")}"><a href="${target("login")}">${msg("go_login")}</a></nav>` : ""}
+          ${pendingCode ? "" : `<div class="member-auth-links member-auth-dl">${consoleDownloadLink("text-link")}</div>`}
+          <footer class="public-links">
+            <a class="public-github" href="${REPO_URL}" target="_blank" rel="noopener noreferrer">${GITHUB_SVG}<span>${msg("github")}</span></a>
+            <a href="/about.html">${msg("about")}</a><a href="/privacy.html">${msg("privacy")}</a><a href="/terms.html">${msg("terms")}</a>
+          </footer>
+        </section>
+      </section>
+    </main>
+  </div>`;
+
+  // Sync top navbar language & appearance selects with the form card controls (since both exist on desktop)
+  const navSelects = container.querySelectorAll(".lp-nav [data-language]");
+  const cardSelects = container.querySelectorAll(".member-card [data-language]");
+  navSelects.forEach(s => { s.id = "nav-language"; s.closest("label")?.setAttribute("for", "nav-language"); });
+  const navApp = container.querySelector(".lp-nav [data-appearance]");
+  const cardApp = container.querySelector(".member-card [data-appearance]");
+
   const form = container.querySelector("form"), display = form.querySelector("[role=alert]");
-  const submit = form.querySelector("[type=submit]"), picker = container.querySelector("[data-language]");
+  const submit = form.querySelector("[type=submit]");
+  const pickers = [...navSelects, ...cardSelects];
   function busy(value) {
     submit.disabled = value;
-    if (picker) picker.disabled = value;
+    pickers.forEach(p => { p.disabled = value; });
   }
   const google = container.querySelector("[data-google]");
   if (google) mountGoogle(google, async credential => {
@@ -250,6 +354,137 @@ export function mountAuth(container, {mode="login", pendingCode="", authUnavaila
     }
     finally { busy(false); }
   });
+
+  // Landing interactions + GSAP choreography (when showcase is active)
+  const controller = new AbortController();
+  const { signal } = controller;
+  const gsap = window.gsap;
+  let gsapCtx = null, gsapMm = null;
+
+  if (!compact) {
+    const stepData = [
+      { t: msg("step1_detail_t"), d: msg("step1_detail_d"), c: "WXYZ 2345" },
+      { t: msg("step2_detail_t"), d: msg("step2_detail_d"), c: "psd2 ••••" },
+      { t: msg("step3_detail_t"), d: msg("step3_detail_d"), c: "SHA-256 OK" }
+    ];
+    container.querySelectorAll("[data-lp-step]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.lpStep);
+        container.querySelectorAll("[data-lp-step]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+        const titleEl = container.querySelector("[data-sync-title]");
+        const descEl = container.querySelector("[data-sync-desc]");
+        const codeEl = container.querySelector("[data-sync-code]");
+        if (titleEl) titleEl.textContent = stepData[idx].t;
+        if (descEl) descEl.textContent = stepData[idx].d;
+        if (codeEl) codeEl.textContent = stepData[idx].c;
+        const box = container.querySelector("[data-sync-detail]");
+        if (box && gsap && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          gsap.fromTo(box, { opacity: 0.45, y: 8 }, { opacity: 1, y: 0, duration: 0.34, ease: "power2.out" });
+        }
+      }, { signal });
+    });
+
+    const themeInfo = {
+      playstation: { src: "./branding/showcase/psapp.webp", title: msg("stage_ps_t"), desc: msg("stage_ps_d") },
+      dark: { src: "./branding/showcase/dark.webp", title: msg("stage_dark_t"), desc: msg("stage_dark_d") },
+      light: { src: "./branding/showcase/recent.webp", title: msg("stage_light_t"), desc: msg("stage_light_d") }
+    };
+    const paintThemeStage = (choice, animate = true) => {
+      const cfg = themeInfo[choice] || themeInfo.dark;
+      container.querySelectorAll("[data-lp-theme]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.lpTheme === choice)));
+      if (navApp && navApp.value !== choice) navApp.value = choice;
+      if (cardApp && cardApp.value !== choice) cardApp.value = choice;
+      const img = container.querySelector("[data-stage-img]");
+      const title = container.querySelector("[data-stage-title]");
+      const desc = container.querySelector("[data-stage-desc]");
+      if (title) title.textContent = cfg.title;
+      if (desc) desc.textContent = cfg.desc;
+      if (img) {
+        const nextUrl = new URL(cfg.src, location.href).href;
+        if (img.src !== nextUrl) {
+          if (animate && gsap && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            gsap.to(img, {
+              opacity: 0, scale: 0.985, duration: 0.14, onComplete: () => {
+                img.src = cfg.src;
+                gsap.to(img, { opacity: 1, scale: 1, duration: 0.24, ease: "power2.out" });
+              }
+            });
+          } else {
+            img.src = cfg.src;
+          }
+        }
+      }
+    };
+    paintThemeStage(document.documentElement.dataset.theme || "dark", false);
+
+    container.querySelectorAll("[data-lp-theme]").forEach(pill => {
+      pill.addEventListener("click", () => {
+        const choice = pill.dataset.lpTheme;
+        const driver = cardApp || navApp;
+        if (driver) {
+          driver.value = choice;
+          driver.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        paintThemeStage(choice, true);
+      }, { signal });
+    });
+
+    const onAppearanceEvent = () => paintThemeStage(document.documentElement.dataset.theme || "dark", true);
+    window.addEventListener("psstats:appearance", onAppearanceEvent, { signal });
+
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    container.querySelectorAll("[data-jump-auth]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        container.querySelector("#auth-panel")?.scrollIntoView({ behavior: reduced.matches ? "instant" : "smooth", block: "center" });
+        setTimeout(() => form.elements.identity?.focus({ preventScroll: true }), reduced.matches ? 0 : 420);
+      }, { signal });
+    });
+    container.querySelector("[data-jump-sync]")?.addEventListener("click", ev => {
+      ev.preventDefault();
+      container.querySelector("#sec-sync")?.scrollIntoView({ behavior: reduced.matches ? "instant" : "smooth", block: "start" });
+    }, { signal });
+
+    if (gsap) {
+      if (window.ScrollTrigger) gsap.registerPlugin(window.ScrollTrigger);
+      if (window.DrawSVGPlugin) gsap.registerPlugin(window.DrawSVGPlugin);
+      gsapMm = gsap.matchMedia();
+      gsapMm.add("(prefers-reduced-motion: no-preference)", () => {
+        gsapCtx = gsap.context(() => {
+          gsap.from(".lp-anim", { y: 24, opacity: 0, duration: 0.78, stagger: 0.08, ease: "power3.out" });
+          gsap.from(".lp-hero-stage .lp-phone", { y: 40, opacity: 0, duration: 0.88, stagger: 0.12, ease: "power3.out", delay: 0.08 });
+          if (window.ScrollTrigger) {
+            container.querySelectorAll(".lp-hero-stage .lp-phone").forEach(el => {
+              const depth = Number(el.dataset.depth || -24);
+              gsap.to(el, { y: depth, ease: "none", scrollTrigger: { trigger: ".lp-hero", start: "top top", end: "bottom top", scrub: 0.7 } });
+            });
+            gsap.from(".lp-fcard", {
+              y: 26, opacity: 0, duration: 0.72, stagger: 0.12, ease: "power3.out",
+              scrollTrigger: { trigger: "#sec-cards", start: "top 78%", once: true }
+            });
+            gsap.from(".lp-dual .lp-phone", {
+              y: 34, opacity: 0, duration: 0.82, stagger: 0.14, ease: "power3.out",
+              scrollTrigger: { trigger: "#sec-cards", start: "top 75%", once: true }
+            });
+            if (window.DrawSVGPlugin) {
+              gsap.from(".lp-sync-path", {
+                drawSVG: "0%", duration: 0.95, ease: "power2.inOut",
+                scrollTrigger: { trigger: "#sec-sync", start: "top 80%", once: true }
+              });
+            }
+          }
+        }, container);
+      });
+    }
+  }
+
+  activeAuthCleanup = () => {
+    controller.abort();
+    gsapCtx?.revert();
+    gsapMm?.revert();
+    gsapCtx = null;
+    gsapMm = null;
+  };
+  return activeAuthCleanup;
 }
 function pairingPanel(account, code) {
   return `<section class="pair-panel">

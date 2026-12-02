@@ -1,13 +1,13 @@
 import { makeLibrary } from "./library.js";
 import { icon, cup, trophyGrades } from "./icons.js?v=psapp-5";
 import { storePage, newsSection, newsPage, hydrateNews } from "./ps-discover.js?v=profile-1";
-import { mountAuth, mountConnect } from "./member-ui.js?v=landing-1";
+import { mountAuth, mountConnect } from "./member-ui.js?v=gsap-1";
 import { mountFriends } from "./friends-ui.js?v=profile-1";
 import { mountActivity } from "./activity-ui.js?v=profile-1";
 import { avatarImage } from "./profile-avatar.js?v=profile-1";
 import { mountProfileEditor } from "./profile-editor.js?v=profile-1";
 import { t, locale, initLanguage, setLanguage, languagePicker, languageStorageKey, appearancePicker,
-  fmtNumber, percent, stamp, duration, formatDate, gradeLabel } from "./i18n.js?v=landing-1";
+  fmtNumber, percent, stamp, duration, formatDate, gradeLabel } from "./i18n.js?v=gsap-1";
 
 const appEl = document.getElementById("app");
 const isDemo = new URLSearchParams(location.search).get("demo") === "1";
@@ -613,7 +613,7 @@ async function refresh() {
     else showNotice(t("ui.refreshError"));
   } finally { state.fetching = false; }
 }
-let stopConnectionCamera, disposeFriends, disposeProfileEditor;
+let stopConnectionCamera, disposeFriends, disposeProfileEditor, disposeAuth;
 let profileSavedNotice = false;
 function releaseCamera() { stopConnectionCamera?.(); }
 window.addEventListener("pagehide", releaseCamera);
@@ -621,6 +621,8 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) relea
 async function render(editorDraft) {
   releaseCamera();
   stopConnectionCamera = null;
+  disposeAuth?.();
+  disposeAuth = null;
   disposeFriends?.();
   disposeFriends = null;
   disposeProfileEditor?.();
@@ -633,7 +635,7 @@ async function render(editorDraft) {
   }
   if (state.phase === "login") {
     const mode = r.page === "register" ? "register" : "login";
-    mountAuth(appEl, {mode, pendingCode: r.code || "", authUnavailable: state.authUnavailable, onAuthenticated: async result => {
+    disposeAuth = mountAuth(appEl, {mode, pendingCode: r.code || "", authUnavailable: state.authUnavailable, onAuthenticated: async result => {
       const next = r.code ? "#/connect/" + r.code : (result?.created || mode === "register") ? "#/connect" :
         r.page === "login" ? "#/play" : location.hash || "#/play";
       history.replaceState(null, "", next);

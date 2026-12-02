@@ -1,4 +1,4 @@
-import { t, formatDate } from "./i18n.js?v=profile-1";
+import { t, formatDate } from "./i18n.js?v=gsap-1";
 import { icon } from "./icons.js?v=psapp-5";
 
 const escape = value => String(value ?? "").replace(/[&<>"']/g, ch =>

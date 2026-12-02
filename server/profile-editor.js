@@ -1,4 +1,4 @@
-import {fmtNumber, t} from "./i18n.js?v=profile-1";
+import {fmtNumber, t} from "./i18n.js?v=gsap-1";
 import {icon} from "./icons.js?v=psapp-5";
 
 const SIZE = 256;

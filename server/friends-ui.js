@@ -1,4 +1,4 @@
-import { t, fmtNumber } from "./i18n.js?v=profile-1";
+import { t, fmtNumber } from "./i18n.js?v=gsap-1";
 import { avatarImage } from "./profile-avatar.js?v=profile-1";
 import { icon } from "./icons.js?v=psapp-5";
 

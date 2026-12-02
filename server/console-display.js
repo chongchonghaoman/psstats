@@ -1,5 +1,5 @@
 import qrcode from "./vendor/qrcode.js";
-import {languages, languageStorageKey, setLanguage, t} from "./i18n.js?v=profile-1";
+import {languages, languageStorageKey, setLanguage, t} from "./i18n.js?v=gsap-1";
 
 const panel = document.querySelector("#panel"), status = document.querySelector("#status");
 const codePattern = /^[A-HJ-NP-Z2-9]{8}$/;
