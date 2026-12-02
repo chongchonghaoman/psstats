@@ -1,11 +1,11 @@
 import { makeLibrary } from "./library.js";
 import { icon, cup, trophyGrades } from "./icons.js?v=psapp-5";
-import { storePage, newsSection, newsPage, hydrateNews } from "./ps-discover.js?v=profile-1";
-import { mountAuth, mountConnect } from "./member-ui.js?v=gsap-1";
-import { mountFriends } from "./friends-ui.js?v=profile-1";
-import { mountActivity } from "./activity-ui.js?v=profile-1";
+import { storePage, newsSection, newsPage, hydrateNews } from "./ps-discover.js?v=gsap-2";
+import { mountAuth, mountConnect } from "./member-ui.js?v=gsap-2";
+import { mountFriends } from "./friends-ui.js?v=gsap-2";
+import { mountActivity } from "./activity-ui.js?v=gsap-2";
 import { avatarImage } from "./profile-avatar.js?v=profile-1";
-import { mountProfileEditor } from "./profile-editor.js?v=profile-1";
+import { mountProfileEditor } from "./profile-editor.js?v=gsap-2";
 import { t, locale, initLanguage, setLanguage, languagePicker, languageStorageKey, appearancePicker,
   fmtNumber, percent, stamp, duration, formatDate, gradeLabel } from "./i18n.js?v=gsap-1";
 
