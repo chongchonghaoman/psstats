@@ -98,6 +98,12 @@ flowchart LR
 - **Zero-Redundancy 15-Min Polling**: `tv_app/src/cloud_sync.c` caches the last synced SHA-256 digest (`has_synced_sha`) and skips uploads completely when nothing changed between intervals.
 - **On-Demand Cover Art**: After posting game metadata, the console checks cover hashes against `/api/device/cover/check` and uploads only artwork missing from the server.
 
+### 3. Reboots, Media Tab Entry & Autoload
+
+- **Where the shortcut appears & direct LAN URL**: `psstats-connect.elf` registers the `PSStats` tile under the PS5 **Media** tab (top-left switch on the home screen) and listens on port `7788` (falling back to `7789` / `7790` if busy, with a 30-minute run timeout). If the browser does not pop up automatically or the Media tab hides tiles on an offline console, open `http://<PS5_LAN_IP>:7788/` from any browser on the same network while the ELF is running.
+- **No re-scanning after a reboot**: Once paired, the per-user device token is persisted to internal storage at `/data/ps5stats/device_<uid>.json`. Rebooting a soft-jailbroken PS5 clears only active RAM processes; after re-running your jailbreak (such as Y2JB, BD-JB or Lua) and loading `psstats-connect.elf` again, it reads the saved token and resumes syncing automatically without re-scanning unless unlinked from the website.
+- **Skip manual ELF sending with an autoloader**: Place `psstats-connect.elf` inside your Payload Manager / Y2JB Autoloader `autoload` folder and add it to `autoload.txt` so it launches automatically every time you re-jailbreak.
+
 ---
 
 ## Screenshots

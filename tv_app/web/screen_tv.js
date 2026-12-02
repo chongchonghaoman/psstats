@@ -38,7 +38,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     } else if (typeof navigator !== "undefined" && navigator.language && navigator.language.toLowerCase().startsWith("zh")) {
       lang = "zh-CN";
     }
-  } catch {}
+  } catch (e) {}
 
   let library = makeLibrary(), art = new Map(), player = "", selected = null;
   let tab = "games", screen = "browse", previousScreen = "browse", filter = "all";
@@ -52,7 +52,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     .replace(/\{(\w+)\}/g, (_, name) => String(args[name]));
   const number = val => {
     try { return new Intl.NumberFormat(lang).format(val); }
-    catch { return String(val); }
+    catch (e) { return String(val); }
   };
   const rtl = () => lang === "ar" || lang === "fa";
   const isZh = () => lang === "zh-CN";
@@ -70,7 +70,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     if (!minutes && value > 0) return t("ui.underMinute");
     const unit = (n, type) => {
       try { return new Intl.NumberFormat(lang, { style: "unit", unit: type, unitDisplay: "short" }).format(n); }
-      catch { return number(n) + (type === "hour" ? " h" : " min"); }
+      catch (e) { return number(n) + (type === "hour" ? " h" : " min"); }
     };
     const hrs = Math.floor(minutes / 60);
     return [hrs ? unit(hrs, "hour") : "", minutes % 60 || !hrs ? unit(minutes % 60, "minute") : ""].filter(Boolean).join(" ");
@@ -136,7 +136,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     xhr.onreadystatechange = function () {
       if (xhr.readyState !== 4) return;
       let parsed = null;
-      try { parsed = JSON.parse(xhr.responseText); } catch {}
+      try { parsed = JSON.parse(xhr.responseText); } catch (e) {}
       onDone(xhr.status, parsed);
     };
     xhr.send("{}");
@@ -151,7 +151,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
         try {
           const data = JSON.parse(xhr.responseText);
           applyState(data);
-        } catch {}
+        } catch (e) {}
       }
       if (onDone) onDone();
     };
@@ -233,7 +233,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
           if (raster(pics[g.titleId])) art.set(g.titleId, pics[g.titleId]);
         }
         badData = false;
-      } catch {
+      } catch (e) {
         badData = true;
       }
     }
@@ -435,7 +435,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     for (const [code, label] of Object.entries(languages)) {
       const entry = button("lang-" + code, label, () => {
         lang = code;
-        try { localStorage.setItem("ps5stats.language", code); } catch {}
+        try { localStorage.setItem("ps5stats.language", code); } catch (e) {}
         screen = previousScreen; render("language");
       }, "filter");
       entry.lang = code; entry.dir = "auto"; entry.setAttribute("aria-pressed", String(code === lang)); grid.append(entry);
@@ -561,7 +561,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     frame = 0;
     if (document.hidden) return;
     let pads;
-    try { pads = navigator.getGamepads && navigator.getGamepads(); } catch { return; }
+    try { pads = navigator.getGamepads && navigator.getGamepads(); } catch (e) { return; }
     const pad = pads && Array.from(pads).find(p => p && p.mapping === "standard");
     if (!pad) { last = ""; return; }
     const hit = index => pad.buttons[index] && pad.buttons[index].pressed;
@@ -594,7 +594,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
         player = typeof data.profileName === "string" ? data.profileName.slice(0, 120) : "";
         for (const g of library.byId.values()) if (pictures && raster(pictures[g.titleId])) art.set(g.titleId, pictures[g.titleId]);
       }
-    } catch { library = makeLibrary(); art.clear(); player = ""; badData = true; }
+    } catch (e) { library = makeLibrary(); art.clear(); player = ""; badData = true; }
     render(); return !badData;
   }
   function setPairing(value) {

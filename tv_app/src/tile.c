@@ -11,9 +11,29 @@
 #include <sys/stat.h>
 
 #ifndef HOST_TEST
+#include <ps5/kernel.h>
+
 int sceAppInstUtilInitialize(void);
 int sceAppInstUtilTerminate(void);
-int sceAppInstUtilAppInstallTitleDir(const char *title_id, const char *dir, void *reserved);
+int sceAppInstUtilAppInstallAll(void *reserved);
+
+static int install_app_tile(const char *title_id, const char *dir) {
+    int (*install_title_dir)(const char *, const char *, void *) = NULL;
+    uint32_t handle = 0;
+
+    if (kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &handle) == 0) {
+        install_title_dir = (int (*)(const char *, const char *, void *))
+            kernel_dynlib_resolve(-1, handle, "Wudg3Xe3heE");
+    }
+
+    if (install_title_dir) {
+        int rc = install_title_dir(title_id, dir, NULL);
+        if (rc == 0) return 0;
+        ps5stats_log("tile: sceAppInstUtilAppInstallTitleDir rc=0x%08x, trying InstallAll", (unsigned)rc);
+    }
+
+    return sceAppInstUtilAppInstallAll(NULL);
+}
 #endif
 
 static int file_matches(const char *path, const unsigned char *expected, size_t expected_len) {
@@ -76,23 +96,35 @@ int tv_install_media_tile(int port) {
         return 0;
     }
 
-    tv_ensure_dir("/user/app/" PSSTATS_TILE_ID "/sce_sys");
-    if (write_exact_file(param_path, (const unsigned char *)param_json, (size_t)plen) != 0 ||
-        write_exact_file(icon_path, tv_icon_512_png, tv_icon_512_png_len) != 0) {
-        ps5stats_log("tile: failed to write tile files: %s", strerror(errno));
-        return -1;
-    }
-
 #ifndef HOST_TEST
     int rc = sceAppInstUtilInitialize();
     if (rc != 0) {
         ps5stats_log("tile: sceAppInstUtilInitialize rc=0x%08x", (unsigned)rc);
+        char err_msg[128];
+        snprintf(err_msg, sizeof(err_msg), "PSStats: Media icon init failed (0x%08x)", (unsigned)rc);
+        tv_notify(err_msg);
         return rc;
     }
-    rc = sceAppInstUtilAppInstallTitleDir(PSSTATS_TILE_ID, "/user/app/", NULL);
+#endif
+
+    tv_ensure_dir("/user/app/" PSSTATS_TILE_ID "/sce_sys");
+    if (write_exact_file(param_path, (const unsigned char *)param_json, (size_t)plen) != 0 ||
+        write_exact_file(icon_path, tv_icon_512_png, tv_icon_512_png_len) != 0) {
+        ps5stats_log("tile: failed to write tile files: %s", strerror(errno));
+#ifndef HOST_TEST
+        (void)sceAppInstUtilTerminate();
+#endif
+        return -1;
+    }
+
+#ifndef HOST_TEST
+    rc = install_app_tile(PSSTATS_TILE_ID, "/user/app/");
     (void)sceAppInstUtilTerminate();
     if (rc != 0) {
-        ps5stats_log("tile: sceAppInstUtilAppInstallTitleDir rc=0x%08x", (unsigned)rc);
+        ps5stats_log("tile: install_app_tile rc=0x%08x", (unsigned)rc);
+        char err_msg[128];
+        snprintf(err_msg, sizeof(err_msg), "PSStats: Media icon install failed (0x%08x)", (unsigned)rc);
+        tv_notify(err_msg);
         return rc;
     }
 #endif
@@ -100,6 +132,6 @@ int tv_install_media_tile(int port) {
     tv_ensure_dir(PSSTATS_TV_DATA_DIR);
     (void)write_exact_file(marker_path, (const unsigned char *)marker_text, (size_t)mlen);
     ps5stats_log("tile: %s installed for http://127.0.0.1:%d/", PSSTATS_TILE_ID, port);
-    tv_notify("PSStats v" PSSTATS_TV_VERSION ": Media icon ready");
+    tv_notify("PSStats v" PSSTATS_TV_VERSION ": Media icon ready (Media tab)");
     return 0;
 }

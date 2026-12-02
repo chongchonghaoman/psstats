@@ -65,24 +65,30 @@ int main(void) {
 #endif
 
     tv_get_local_ipv4(g_rt.ip, sizeof(g_rt.ip));
-    (void)collector_collect_profile(&g_rt.snap);
 
     int listen_port = PSSTATS_TV_PORT;
     int listen_fd = tv_httpd_listen(&listen_port);
     if (listen_fd < 0) {
         ps5stats_log("failed to bind HTTP server");
         tv_notify("PSStats v" PSSTATS_TV_VERSION ": port bind failed");
-        tv_snapshot_free(&g_rt.snap);
         if (g_rt.usersvc_rc == 0) {
 #ifndef HOST_TEST
             (void)sceUserServiceTerminate();
 #endif
         }
+        pthread_mutex_destroy(&g_rt.mu);
         return 1;
     }
 
     g_rt.port = listen_port;
     g_rt.listen_fd = listen_fd;
+
+    int trc = tv_install_media_tile(listen_port);
+    pthread_mutex_lock(&g_rt.mu);
+    g_rt.tile_rc = trc;
+    pthread_mutex_unlock(&g_rt.mu);
+
+    (void)collector_collect_profile(&g_rt.snap);
     cloud_sync_init(&g_rt);
 
     pthread_t http_tid, sync_tid;
@@ -97,11 +103,6 @@ int main(void) {
         tv_snapshot_free(&g_rt.snap);
         return 1;
     }
-
-    int trc = tv_install_media_tile(listen_port);
-    pthread_mutex_lock(&g_rt.mu);
-    g_rt.tile_rc = trc;
-    pthread_mutex_unlock(&g_rt.mu);
 
     char toast[256];
     snprintf(toast, sizeof(toast),

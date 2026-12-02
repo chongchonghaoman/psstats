@@ -105,6 +105,35 @@ def strip_esm_exports(js_text: str, marker: str) -> str:
     return re.sub(rf"\bexport\s+(?={marker})", "", js_text)
 
 
+def sanitize_classic_js(lib_js: str, qr_raw: str) -> tuple[str, str]:
+    """Convert ESM sources into classic-script JS compatible with PS5 WebKit."""
+    lib_js = strip_esm_exports(lib_js, r"function\s+makeLibrary")
+    # Avoid ES2018+ / ES2020 parse-time syntax errors on older PS5 WebKit builds.
+    lib_js = lib_js.replace('String(s ?? "")', 'String(s != null ? s : "")')
+    lib_js = lib_js.replace(
+        '.replace(/[™®©]/gu, "")',
+        '.replace(/[\\u2122\\u00ae\\u00a9]/g, "")',
+    )
+    lib_js = lib_js.replace(
+        '.replace(/[\\s\\p{P}\\p{S}]+/gu, "")',
+        '.replace(_psStripRe, "")',
+    )
+    lib_js = (
+        'var _psStripRe; try { _psStripRe = new RegExp("[\\\\s\\\\p{P}\\\\p{S}]+", "gu"); } '
+        'catch (e) { _psStripRe = /[\\s\\-_.:,!?\'"()\\[\\]{}\\/\\\\]+/g; }\n'
+        + lib_js
+    )
+    lib_js = lib_js.replace("raw.trophies?.setName", "(raw.trophies && raw.trophies.setName)")
+    lib_js = lib_js.replace("game.trophies?.total", "(game.trophies && game.trophies.total)")
+    lib_js = lib_js.replace("tr?.supported", "(tr && tr.supported)")
+    lib_js = lib_js.replace("tr?.total", "(tr && tr.total)")
+
+    qr_raw = re.sub(r"\bexport\s+default\s+qrcode\s*;", "", qr_raw)
+    qr_raw = re.sub(r"\bexport\s+const\s+stringToBytes\s*=.*;", "", qr_raw)
+    qr_raw = re.sub(r"^\s*export\s+", "", qr_raw, flags=re.MULTILINE)
+    return lib_js, qr_raw
+
+
 def main() -> int:
     if len(sys.argv) != 4:
         print("Usage: gen_assets.py <repo_root> <version> <out.h>", file=sys.stderr)
@@ -155,24 +184,33 @@ def main() -> int:
         },
     }
 
-    lib_js = strip_esm_exports((server_dir / "library.js").read_text(encoding="utf-8"), r"function\s+makeLibrary")
-    qr_raw = (server_dir / "vendor" / "qrcode.js").read_text(encoding="utf-8")
-    qr_raw = re.sub(r"\bexport\s+default\s+qrcode\s*;", "", qr_raw)
-    qr_raw = re.sub(r"\bexport\s+const\s+stringToBytes\s*=.*;", "", qr_raw)
+    lib_js, qr_raw = sanitize_classic_js(
+        (server_dir / "library.js").read_text(encoding="utf-8"),
+        (server_dir / "vendor" / "qrcode.js").read_text(encoding="utf-8"),
+    )
     screen_js = (tv_web / "screen_tv.js").read_text(encoding="utf-8")
 
-    app_js = "\n".join(
+    app_js_str = "\n".join(
         [
             "(function () {",
             "  'use strict';",
+            "  var makeLibrary = (function () {",
             lib_js,
+            "    return makeLibrary;",
+            "  })();",
+            "  var qrcode = (function () {",
             qr_raw,
+            "    return qrcode;",
+            "  })();",
             screen_js,
             f"  var BUNDLE = {json.dumps(bundle, ensure_ascii=False)};",
             "  startDisplay(document.getElementById('app'), makeLibrary, qrcode, BUNDLE);",
             "})();",
         ]
-    ).encode("utf-8")
+    )
+    if re.search(r"^\s*export\b", app_js_str, re.MULTILINE):
+        raise ValueError("Bundled app.js still contains an unstripped ES module export")
+    app_js = app_js_str.encode("utf-8")
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     header = "\n\n".join(

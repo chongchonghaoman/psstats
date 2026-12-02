@@ -8,9 +8,15 @@
   <link rel="icon" href="/icon.png">
   <link rel="stylesheet" href="/app.css">
 </head>
-<body>
+<body style="margin:0;min-height:100vh;background:#101216;color:#f4f5f7;font-family:sans-serif">
   {{TROPHY_DEFS}}
-  <div id="app"></div>
+  <div id="app"><div style="padding:48px;font-size:24px;color:#b2bac4">正在加载 PSStats…</div></div>
+  <script>
+    window.onerror = function (msg, url, line) {
+      var el = document.getElementById("app");
+      if (el) el.innerHTML = '<div style="padding:48px;font-family:monospace;color:#ff9f9f"><h1>PSStats UI Error</h1><p>' + String(msg) + ' (' + String(line || 0) + ')</p></div>';
+    };
+  </script>
   <script src="/app.js"></script>
 </body>
 </html>
