@@ -13,7 +13,7 @@ let current = "en", messages = {}, requestVersion = 0;
 
 function loadPack(code) {
   if (!packs.has(code)) {
-    const url = new URL("./locales/" + code + ".json?v=profile-1", import.meta.url);
+    const url = new URL("./locales/" + code + ".json?v=landing-1", import.meta.url);
     const loading = fetch(url).then(async response => {
       if (!response.ok) throw Error("Language file unavailable");
       const pack = await response.json();

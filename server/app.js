@@ -1,13 +1,13 @@
 import { makeLibrary } from "./library.js";
 import { icon, cup, trophyGrades } from "./icons.js?v=psapp-5";
 import { storePage, newsSection, newsPage, hydrateNews } from "./ps-discover.js?v=profile-1";
-import { mountAuth, mountConnect } from "./member-ui.js?v=profile-1";
+import { mountAuth, mountConnect } from "./member-ui.js?v=landing-1";
 import { mountFriends } from "./friends-ui.js?v=profile-1";
 import { mountActivity } from "./activity-ui.js?v=profile-1";
 import { avatarImage } from "./profile-avatar.js?v=profile-1";
 import { mountProfileEditor } from "./profile-editor.js?v=profile-1";
 import { t, locale, initLanguage, setLanguage, languagePicker, languageStorageKey, appearancePicker,
-  fmtNumber, percent, stamp, duration, formatDate, gradeLabel } from "./i18n.js?v=profile-1";
+  fmtNumber, percent, stamp, duration, formatDate, gradeLabel } from "./i18n.js?v=landing-1";
 
 const appEl = document.getElementById("app");
 const isDemo = new URLSearchParams(location.search).get("demo") === "1";

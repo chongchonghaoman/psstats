@@ -1,6 +1,9 @@
-import {t, locale, languagePicker, appearancePicker, stamp} from "./i18n.js?v=profile-1";
+import {t, locale, languagePicker, appearancePicker, stamp} from "./i18n.js?v=landing-1";
 import {startPairScanner} from "./pair-scanner.js?v=psapp-5";
 import {icon} from "./icons.js?v=psapp-5";
+
+const REPO_URL = "https://github.com/chongchonghaoman/psstats";
+const GITHUB_SVG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>';
 
 const LIMIT = 2 * 1024 * 1024;
 const escape = value => String(value ?? "").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -119,30 +122,83 @@ function mountGoogle(panel, submitCredential) {
   showButton();
 }
 
+function previewCardMarkup() {
+  return `<div class="landing-preview" aria-hidden="true">
+    <div class="landing-preview-head">
+      <div class="landing-preview-user"><img src="./icons/icon-32.png?v=blue-logo-1" width="22" height="22" alt=""><span>User1</span></div>
+      <span class="landing-preview-badge">PS5</span>
+    </div>
+    <div class="landing-preview-game">
+      <img src="./icons/games/astro.webp" width="60" height="60" alt="">
+      <div class="landing-preview-meta">
+        <strong>ASTRO BOT</strong>
+        <span>${msg("preview_playtime")}</span>
+      </div>
+    </div>
+    <div class="landing-preview-trophies">
+      <span class="lp-cup is-zero"><img src="./icons/psapp/platinum.svg" width="18" height="18" alt=""><span>0</span></span>
+      <span class="lp-cup"><img src="./icons/psapp/gold.svg" width="18" height="18" alt=""><span>0</span></span>
+      <span class="lp-cup"><img src="./icons/psapp/silver.svg" width="18" height="18" alt=""><span>0</span></span>
+      <span class="lp-cup"><img src="./icons/psapp/bronze.svg" width="18" height="18" alt=""><span>2</span></span>
+    </div>
+  </div>`;
+}
+
 export function mountAuth(container, {mode="login", pendingCode="", authUnavailable=false, onAuthenticated}) {
   const register = mode === "register";
   const tail = pendingCode ? "/"+encodeURIComponent(pendingCode) : "";
   const target = page => "#/"+page+tail;
-  container.innerHTML = `<main class="auth-screen"><section class="member-card member-auth" aria-labelledby="auth-title">
-    <div class="member-auth-toolbar"><img class="member-logo" src="./icons/icon-192.png?v=blue-logo-1" width="64" height="64" alt=""><div class="auth-preferences">${appearancePicker(true)}${languagePicker()}</div></div>
-    <p class="member-product">${t("ui.title")}</p><h1 id="auth-title">${register?msg("register_title"):msg("login_title")}</h1>
-    ${authUnavailable ? `<p class="member-intro" role="status">${msg("auth_unavailable")} <button type="button" class="member-text-button" data-action="retry">${t("ui.retry")}</button></p>` : ""}
-    ${pendingCode ? `<p class='member-intro'>${msg("pending_intro")}</p>` : ""}
-    ${!register ? `<section class="google-auth" data-google hidden><div data-google-button></div>
-      <p role="status" aria-live="polite"></p><button type="button" class="member-text-button" data-google-retry hidden>${msg("google_retry")}</button>
-      <div class="auth-divider">${msg("or")}</div></section>` : ""}
-    <form class="member-form" novalidate>
-    <label>${register ? msg("username") : msg("identity")}<input name="identity" dir="auto" maxlength="64" autocomplete="username" required></label>
-    <label>${msg("password")}<input name="password" id="passInput" type="password" autocomplete="${register?"new-password":"current-password"}" ${register?`minlength="8" maxlength="256" placeholder="${msg("password_hint")}"`:""} required></label>
-    <p class="member-status" role="alert" aria-live="polite"></p><button type="submit" class="member-primary">${register?msg("register_submit"):msg("login_submit")}</button>
-    ${!register ? `<div data-identity-choice hidden><button type="submit" class="member-secondary" data-identity-kind="username">${msg("login_by_username")}</button>
-      <button type="submit" class="member-secondary" data-identity-kind="loginId">${msg("login_by_id")}</button></div>` : ""}</form>
-    ${!register ? `<a class="member-secondary auth-register" href="${target("register")}">${msg("create_account")}</a>` : ""}
-    ${register ? `<nav class="member-auth-links" aria-label="${msg("account_options")}"><a href="${target("login")}">${msg("go_login")}</a></nav>` : ""}
-    ${pendingCode ? "" : `<div class="member-auth-links">${consoleDownloadLink("text-link")}</div>`}
-    <footer class="public-links">
-      <a href="/about.html">${msg("about")}</a><a href="/privacy.html">${msg("privacy")}</a><a href="/terms.html">${msg("terms")}</a>
-    </footer></section></main>`;
+  container.innerHTML = `<main class="auth-screen"><div class="auth-shell${pendingCode ? " is-pending-code" : ""}">
+    <section class="auth-showcase" aria-label="${t("ui.title")}">
+      <div class="showcase-brand">
+        <img class="member-logo" src="./icons/icon-192.png?v=blue-logo-1" width="52" height="52" alt="">
+        <div class="showcase-brand-copy">
+          <strong>${t("ui.title")}</strong>
+          <span class="auth-pill">${msg("landing_badge")}</span>
+        </div>
+      </div>
+      <p class="landing-headline">${msg("landing_headline")}</p>
+      <p class="landing-sub">${msg("landing_sub")}</p>
+      ${previewCardMarkup()}
+      <ul class="landing-steps">
+        <li>${msg("landing_step_qr")}</li>
+        <li>${msg("landing_step_sync")}</li>
+        <li>${msg("landing_step_themes")}</li>
+      </ul>
+      <div class="landing-actions">
+        <a class="github-link-pill" href="${REPO_URL}" target="_blank" rel="noopener noreferrer">${GITHUB_SVG}<span>${msg("github")}</span><span aria-hidden="true">↗</span></a>
+        ${pendingCode ? "" : consoleDownloadLink("landing-dl-link")}
+      </div>
+    </section>
+    <section class="member-card member-auth" aria-labelledby="auth-title">
+      <div class="member-auth-toolbar">
+        <div class="auth-mobile-brand">
+          <img class="member-logo" src="./icons/icon-192.png?v=blue-logo-1" width="44" height="44" alt="">
+          <span class="member-product">${t("ui.title")}</span>
+        </div>
+        <div class="auth-preferences">${appearancePicker(true)}${languagePicker()}</div>
+      </div>
+      <h1 id="auth-title">${register?msg("register_title"):msg("login_title")}</h1>
+      ${authUnavailable ? `<p class="member-intro" role="status">${msg("auth_unavailable")} <button type="button" class="member-text-button" data-action="retry">${t("ui.retry")}</button></p>` : ""}
+      ${pendingCode ? `<p class='member-intro'>${msg("pending_intro")}</p>` : ""}
+      ${!register ? `<section class="google-auth" data-google hidden><div data-google-button></div>
+        <p role="status" aria-live="polite"></p><button type="button" class="member-text-button" data-google-retry hidden>${msg("google_retry")}</button>
+        <div class="auth-divider">${msg("or")}</div></section>` : ""}
+      <form class="member-form" novalidate>
+      <label>${register ? msg("username") : msg("identity")}<input name="identity" dir="auto" maxlength="64" autocomplete="username" required></label>
+      <label>${msg("password")}<input name="password" id="passInput" type="password" autocomplete="${register?"new-password":"current-password"}" ${register?`minlength="8" maxlength="256" placeholder="${msg("password_hint")}"`:""} required></label>
+      <p class="member-status" role="alert" aria-live="polite"></p><button type="submit" class="member-primary">${register?msg("register_submit"):msg("login_submit")}</button>
+      ${!register ? `<div data-identity-choice hidden><button type="submit" class="member-secondary" data-identity-kind="username">${msg("login_by_username")}</button>
+        <button type="submit" class="member-secondary" data-identity-kind="loginId">${msg("login_by_id")}</button></div>` : ""}</form>
+      ${!register ? `<a class="member-secondary auth-register" href="${target("register")}">${msg("create_account")}</a>` : ""}
+      ${register ? `<nav class="member-auth-links" aria-label="${msg("account_options")}"><a href="${target("login")}">${msg("go_login")}</a></nav>` : ""}
+      ${pendingCode ? "" : `<div class="member-auth-links member-auth-dl">${consoleDownloadLink("text-link")}</div>`}
+      <footer class="public-links">
+        <a class="public-github" href="${REPO_URL}" target="_blank" rel="noopener noreferrer">${GITHUB_SVG}<span>${msg("github")}</span></a>
+        <a href="/about.html">${msg("about")}</a><a href="/privacy.html">${msg("privacy")}</a><a href="/terms.html">${msg("terms")}</a>
+      </footer>
+    </section>
+  </div></main>`;
   const form = container.querySelector("form"), display = form.querySelector("[role=alert]");
   const submit = form.querySelector("[type=submit]"), picker = container.querySelector("[data-language]");
   function busy(value) {

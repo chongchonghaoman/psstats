@@ -1,14 +1,63 @@
 .auth-screen { min-height:100svh; display:grid; grid-template-columns:minmax(0,1fr); place-items:center; padding:max(26px,env(safe-area-inset-top)) 20px max(26px,env(safe-area-inset-bottom)); }
-.member-card { width:min(100%,400px); color:var(--ink); }
-.member-auth-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:24px; }
-.member-logo { display:block; border-radius:15px; }
-.auth-preferences { display:flex; flex-wrap:wrap; align-items:end; gap:8px; max-width:100%; }
+.auth-shell { width:min(100%, 1020px); display:grid; grid-template-columns:minmax(0, 1.08fr) minmax(0, 420px); gap:clamp(28px, 4.5vw, 64px); align-items:center; }
+.auth-shell.is-pending-code { grid-template-columns:minmax(0, 420px); justify-content:center; }
+.auth-shell.is-pending-code .auth-showcase { display:none; }
+.auth-showcase { display:grid; gap:18px; align-content:center; color:var(--ink); animation:authFade .38s cubic-bezier(.22,.61,.36,1) both; }
+.showcase-brand { display:flex; align-items:center; gap:14px; }
+.showcase-brand-copy { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.showcase-brand-copy strong { font-size:22px; font-weight:700; letter-spacing:-.02em; }
+.auth-pill { display:inline-flex; align-items:center; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; color:var(--blue); background:var(--fill-2); border:1px solid var(--soft-line); }
+.landing-headline { margin:0; font-size:clamp(28px, 3.2vw, 38px); font-weight:700; line-height:1.22; letter-spacing:-.03em; text-wrap:balance; }
+.landing-sub { margin:0; font-size:15px; line-height:1.65; color:var(--dim); max-width:48ch; }
+.landing-preview { background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:16px 18px; box-shadow:var(--shadow); display:grid; gap:14px; max-width:440px; }
+.landing-preview-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.landing-preview-user { display:inline-flex; align-items:center; gap:8px; font-size:13px; font-weight:600; }
+.landing-preview-user img { border-radius:6px; display:block; }
+.landing-preview-badge { font-size:11px; font-weight:700; letter-spacing:.04em; padding:3px 8px; border-radius:6px; background:var(--fill); color:var(--ink); }
+.landing-preview-game { display:flex; align-items:center; gap:14px; }
+.landing-preview-game img { border-radius:12px; object-fit:cover; display:block; flex:none; box-shadow:0 6px 16px rgba(0,0,0,.22); }
+.landing-preview-meta { display:grid; gap:4px; min-width:0; }
+.landing-preview-meta strong { font-size:16px; font-weight:600; letter-spacing:-.01em; }
+.landing-preview-meta span { font-size:13px; color:var(--dim); }
+.landing-preview-trophies { display:flex; align-items:center; gap:18px; padding-top:12px; border-top:1px solid var(--soft-line); }
+.lp-cup { display:inline-flex; align-items:center; gap:5px; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; }
+.lp-cup.is-zero { color:var(--dim); }
+.lp-cup.is-zero img { opacity:.45; filter:grayscale(1); }
+.landing-steps { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:8px 14px; font-size:13px; color:var(--dim); }
+.landing-steps li { padding:5px 11px; border-radius:999px; background:var(--panel); border:1px solid var(--soft-line); }
+.landing-actions { display:flex; flex-wrap:wrap; align-items:center; gap:12px 18px; margin-top:4px; }
+.github-link-pill { display:inline-flex; align-items:center; gap:8px; min-height:42px; padding:8px 16px; border-radius:999px; background:var(--panel); border:1px solid var(--line); color:var(--ink); font-size:14px; font-weight:600; text-decoration:none; transition:border-color .2s, background-color .2s, transform .2s; }
+.github-link-pill:hover { border-color:var(--blue); background:var(--panel-2); transform:translateY(-1px); }
+.landing-dl-link { font-size:14px; color:var(--blue); text-decoration:underline; text-underline-offset:3px; min-height:42px; display:inline-flex; align-items:center; }
+.member-card { width:min(100%,420px); color:var(--ink); background:var(--panel); border:1px solid var(--soft-line); border-radius:22px; padding:26px 24px; box-shadow:var(--shadow); animation:authFade .38s cubic-bezier(.22,.61,.36,1) both; }
+.member-auth-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:20px; }
+.auth-mobile-brand { display:none; align-items:center; gap:10px; }
+.auth-mobile-brand .member-product { margin:0; font-weight:600; color:var(--ink); font-size:16px; }
+.member-logo { display:block; border-radius:14px; border:1px solid var(--soft-line); }
+.auth-preferences { display:flex; flex-wrap:wrap; align-items:end; gap:8px; max-width:100%; margin-inline-start:auto; }
 .auth-preferences label { display:grid; min-width:0; gap:3px; }
 .auth-preferences label > span { font-size:12px; color:var(--dim); }
-.auth-preferences select { min-width:0; max-width:100%; min-height:44px; font-size:14px; }
+.auth-preferences select { min-width:0; max-width:100%; min-height:40px; font-size:13px; }
 .language-status:not([hidden]) { width:100%; color:var(--dim); font-size:14px; }
 .member-product { color:var(--dim); font-size:15px; margin-bottom:5px; }
-.member-auth h1 { font-size:clamp(28px,5vw,35px); margin-bottom:24px; }
+.member-auth h1 { font-size:clamp(24px,4vw,30px); margin-bottom:20px; letter-spacing:-.02em; }
+.public-links .public-github { display:inline-flex; align-items:center; gap:5px; color:var(--ink); font-weight:500; }
+.member-auth-dl { display:none; }
+@keyframes authFade { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+@media (max-width: 939px) {
+  .auth-shell { grid-template-columns:minmax(0, 1fr); max-width:420px; gap:22px; }
+  .member-card { order:1; padding:22px 18px; }
+  .auth-showcase { order:2; padding:4px 2px 10px; }
+  .auth-mobile-brand { display:flex; }
+  .auth-preferences { margin-inline-start:0; }
+  .member-auth-dl { display:flex; }
+  .showcase-brand, .landing-dl-link { display:none; }
+  .landing-headline { font-size:22px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-showcase, .member-card { animation:none; }
+  .github-link-pill { transition:none; }
+}
 .member-intro { font-size:14px; color:var(--dim); margin:-12px 0 18px; }
 .member-form { display:grid; gap:16px; }
 .member-form label,.member-code-row label { display:grid; gap:7px; font-size:14px; color:var(--dim); }

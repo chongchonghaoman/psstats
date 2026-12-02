@@ -1,4 +1,4 @@
-const CACHE_NAME = "ps5stats-shell-locales-2";
+const CACHE_NAME = "ps5stats-shell-landing-1";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -7,7 +7,7 @@ const SHELL_ASSETS = [
   "./privacy.html",
   "./terms.html",
   "./public-info.css?v=psapp-5",
-  "./app.js?v=profile-1",
+  "./app.js?v=landing-1",
   "./profile-editor.js?v=profile-1",
   "./profile-editor.css?v=profile-1",
   "./profile-avatar.js?v=profile-1",
@@ -18,7 +18,7 @@ const SHELL_ASSETS = [
     .map(file => "./icons/psapp/" + file),
   ...["astro","ratchet","bond","split","detroit"].flatMap(game => ["", "-wide"].map(suffix => "./icons/games/" + game + suffix + ".webp")),
   "./app.css?v=psapp-6",
-  "./member-ui.js?v=profile-1",
+  "./member-ui.js?v=landing-1",
   "./friends-ui.js?v=profile-1",
   "./friends.css?v=psapp-5",
   "./pair-scanner.js?v=psapp-5",
@@ -27,11 +27,11 @@ const SHELL_ASSETS = [
   "./console-display.js?v=profile-1",
   "./vendor/qrcode.js",
   "./activity-ui.js?v=profile-1",
-  "./member.css?v=psapp-5",
+  "./member.css?v=landing-1",
   "./activity.css?v=psapp-5",
   "./icons.js?v=psapp-5",
-  "./i18n.js?v=profile-1",
-  ...["en","es","pt-BR","zh-CN","ru","ar","tr","id","fr","de","it","fa"].map(code => "./locales/" + code + ".json?v=profile-1"),
+  "./i18n.js?v=landing-1",
+  ...["en","es","pt-BR","zh-CN","ru","ar","tr","id","fr","de","it","fa"].map(code => "./locales/" + code + ".json?v=landing-1"),
   "./library.js",
   "./manifest.webmanifest",
   "./icons/icon-32.png?v=blue-logo-1",
