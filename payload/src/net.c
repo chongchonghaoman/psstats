@@ -16,6 +16,7 @@
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifndef HOST_TEST
@@ -196,12 +197,367 @@ static int get_random_seed(unsigned char *buf, size_t len) {
 #endif
 }
 
+static volatile int g_dns_lock = 0;
+
+typedef struct dns_cache_entry {
+    char host[128];
+    struct in_addr addr;
+    time_t expires_at;
+} dns_cache_entry_t;
+
+static dns_cache_entry_t g_dns_cache[4];
+
+static void dns_lock(void) {
+    while (__atomic_test_and_set(&g_dns_lock, __ATOMIC_ACQUIRE)) {}
+}
+
+static void dns_unlock(void) {
+    __atomic_clear(&g_dns_lock, __ATOMIC_RELEASE);
+}
+
+static int dns_cache_lookup(const char *host, struct in_addr *out_addr) {
+    time_t now = time(NULL);
+    int found = 0;
+    dns_lock();
+    for (size_t i = 0; i < 4; i++) {
+        if (g_dns_cache[i].host[0] != '\0' &&
+            strcmp(g_dns_cache[i].host, host) == 0 &&
+            now < g_dns_cache[i].expires_at) {
+            *out_addr = g_dns_cache[i].addr;
+            found = 1;
+            break;
+        }
+    }
+    dns_unlock();
+    return found;
+}
+
+static void dns_cache_store(const char *host, struct in_addr addr) {
+    if (!host || strlen(host) >= sizeof(g_dns_cache[0].host) || addr.s_addr == 0) return;
+    time_t exp = time(NULL) + 300;
+    dns_lock();
+    size_t slot = 0;
+    time_t oldest = g_dns_cache[0].expires_at;
+    for (size_t i = 0; i < 4; i++) {
+        if (strcmp(g_dns_cache[i].host, host) == 0 || g_dns_cache[i].host[0] == '\0') {
+            slot = i;
+            break;
+        }
+        if (g_dns_cache[i].expires_at < oldest) {
+            oldest = g_dns_cache[i].expires_at;
+            slot = i;
+        }
+    }
+    snprintf(g_dns_cache[slot].host, sizeof(g_dns_cache[slot].host), "%s", host);
+    g_dns_cache[slot].addr = addr;
+    g_dns_cache[slot].expires_at = exp;
+    dns_unlock();
+}
+
+static void dns_cache_evict(const char *host) {
+    dns_lock();
+    for (size_t i = 0; i < 4; i++) {
+        if (strcmp(g_dns_cache[i].host, host) == 0) {
+            g_dns_cache[i].host[0] = '\0';
+        }
+    }
+    dns_unlock();
+}
+
+static int dns_skip_name(const uint8_t *pkt, size_t len, size_t *off) {
+    size_t pos = *off;
+    int hops = 0;
+    while (pos < len) {
+        uint8_t b = pkt[pos];
+        if (b == 0) {
+            *off = pos + 1;
+            return 0;
+        }
+        if ((b & 0xC0u) == 0xC0u) {
+            if (pos + 1 >= len) return -1;
+            *off = pos + 2;
+            return 0;
+        }
+        if ((b & 0xC0u) != 0) return -1;
+        if (pos + 1 + (size_t)b >= len) return -1;
+        pos += 1 + (size_t)b;
+        if (++hops > 128) return -1;
+    }
+    return -1;
+}
+
+static int udp_dns_query_one(const char *server_ip, const char *host, struct in_addr *out_addr) {
+    size_t hlen = strlen(host);
+    if (hlen == 0 || hlen > 250) return -1;
+
+    uint8_t pkt[512];
+    unsigned char rnd[2];
+    if (get_random_seed(rnd, sizeof(rnd)) != 0) {
+        rnd[0] = 0x5A;
+        rnd[1] = 0x3C;
+    }
+    memset(pkt, 0, sizeof(pkt));
+    pkt[0] = rnd[0];
+    pkt[1] = rnd[1];
+    pkt[2] = 0x01; /* RD=1 */
+    pkt[3] = 0x00;
+    pkt[4] = 0x00;
+    pkt[5] = 0x01; /* QDCOUNT=1 */
+
+    size_t pos = 12;
+    const char *lbl = host;
+    while (*lbl) {
+        const char *dot = strchr(lbl, '.');
+        size_t llen = dot ? (size_t)(dot - lbl) : strlen(lbl);
+        if (llen == 0 || llen > 63 || pos + 1 + llen + 5 >= sizeof(pkt)) return -1;
+        pkt[pos++] = (uint8_t)llen;
+        memcpy(pkt + pos, lbl, llen);
+        pos += llen;
+        if (!dot) break;
+        lbl = dot + 1;
+    }
+    pkt[pos++] = 0x00;
+    pkt[pos++] = 0x00; pkt[pos++] = 0x01; /* QTYPE=A */
+    pkt[pos++] = 0x00; pkt[pos++] = 0x01; /* QCLASS=IN */
+
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+    if (fd < 0) return -1;
+
+    struct timeval tv = {.tv_sec = 1, .tv_usec = 500000};
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    struct sockaddr_in dst;
+    memset(&dst, 0, sizeof(dst));
+    dst.sin_family = AF_INET;
+    dst.sin_port = htons(53);
+    if (inet_pton(AF_INET, server_ip, &dst.sin_addr) != 1) {
+        close(fd);
+        return -1;
+    }
+
+    if (connect(fd, (struct sockaddr *)&dst, sizeof(dst)) != 0 ||
+        send(fd, pkt, pos, 0) != (ssize_t)pos) {
+        close(fd);
+        return -1;
+    }
+
+    uint8_t resp[512];
+    ssize_t rlen = recv(fd, resp, sizeof(resp), 0);
+    close(fd);
+    if (rlen < 12) return -1;
+
+    if (resp[0] != pkt[0] || resp[1] != pkt[1]) return -1;
+    if ((resp[2] & 0x80u) == 0 || (resp[3] & 0x0Fu) != 0) return -1;
+    uint16_t qd = (uint16_t)(((uint16_t)resp[4] << 8) | resp[5]);
+    uint16_t an = (uint16_t)(((uint16_t)resp[6] << 8) | resp[7]);
+    if (an == 0) return -1;
+
+    size_t off = 12;
+    for (uint16_t i = 0; i < qd; i++) {
+        if (dns_skip_name(resp, (size_t)rlen, &off) != 0 || off + 4 > (size_t)rlen) return -1;
+        off += 4;
+    }
+    for (uint16_t i = 0; i < an; i++) {
+        if (dns_skip_name(resp, (size_t)rlen, &off) != 0 || off + 10 > (size_t)rlen) return -1;
+        uint16_t rtype = (uint16_t)(((uint16_t)resp[off] << 8) | resp[off + 1]);
+        uint16_t rclass = (uint16_t)(((uint16_t)resp[off + 2] << 8) | resp[off + 3]);
+        uint16_t rdlen = (uint16_t)(((uint16_t)resp[off + 8] << 8) | resp[off + 9]);
+        off += 10;
+        if (off + rdlen > (size_t)rlen) return -1;
+        if (rtype == 1 && rclass == 1 && rdlen == 4) {
+            struct in_addr cand;
+            memcpy(&cand.s_addr, resp + off, 4);
+            if (cand.s_addr != 0 && (ntohl(cand.s_addr) >> 24) != 127) {
+                *out_addr = cand;
+                return 0;
+            }
+        }
+        off += rdlen;
+    }
+    return -1;
+}
+
+static int http_dns_fetch(const char *server_ip, const char *req_path, char *body_out, size_t body_cap) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+
+    struct timeval tv = {.tv_sec = 2, .tv_usec = 0};
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    struct sockaddr_in dst;
+    memset(&dst, 0, sizeof(dst));
+    dst.sin_family = AF_INET;
+    dst.sin_port = htons(80);
+    if (inet_pton(AF_INET, server_ip, &dst.sin_addr) != 1 ||
+        connect(fd, (struct sockaddr *)&dst, sizeof(dst)) != 0) {
+        close(fd);
+        return -1;
+    }
+
+    char req[384];
+    int rlen = snprintf(req, sizeof(req),
+                        "GET %s HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n",
+                        req_path, server_ip);
+    if (rlen <= 0 || (size_t)rlen >= sizeof(req) || send(fd, req, (size_t)rlen, MSG_NOSIGNAL) != (ssize_t)rlen) {
+        close(fd);
+        return -1;
+    }
+
+    char raw[4096];
+    size_t total = 0;
+    while (total + 1 < sizeof(raw)) {
+        ssize_t n = recv(fd, raw + total, sizeof(raw) - 1 - total, 0);
+        if (n <= 0) break;
+        total += (size_t)n;
+    }
+    close(fd);
+    raw[total] = '\0';
+
+    const char *sep = strstr(raw, "\r\n\r\n");
+    if (!sep || strncmp(raw, "HTTP/1.", 7) != 0 || strstr(raw, "200") == NULL || strstr(raw, "200") > sep) {
+        return -1;
+    }
+    const char *body = sep + 4;
+    snprintf(body_out, body_cap, "%s", body);
+    return 0;
+}
+
+static int parse_ipv4_candidate(const char *s, size_t max_len, struct in_addr *out_addr) {
+    char tok[32];
+    size_t n = 0;
+    while (n < max_len && n + 1 < sizeof(tok) &&
+           (isdigit((unsigned char)s[n]) || s[n] == '.')) {
+        tok[n] = s[n];
+        n++;
+    }
+    if (n < 7) return -1;
+    tok[n] = '\0';
+    struct in_addr cand;
+    if (inet_pton(AF_INET, tok, &cand) != 1) return -1;
+    if (cand.s_addr == 0 || (ntohl(cand.s_addr) >> 24) == 127) return -1;
+    *out_addr = cand;
+    return 0;
+}
+
+static int http_dns_resolve(const char *host, struct in_addr *out_addr) {
+    char path[300];
+    char body[2048];
+
+    /* DNSPod HTTP DNS: plaintext "ip1;ip2" */
+    snprintf(path, sizeof(path), "/d?dn=%s", host);
+    if (http_dns_fetch("119.29.29.29", path, body, sizeof(body)) == 0) {
+        const char *p = body;
+        while (*p) {
+            if (parse_ipv4_candidate(p, strlen(p), out_addr) == 0) return 0;
+            const char *next = strpbrk(p, ";,\r\n");
+            if (!next) break;
+            p = next + 1;
+        }
+    }
+
+    /* AliDNS HTTP JSON DNS */
+    snprintf(path, sizeof(path), "/resolve?name=%s&type=1", host);
+    if (http_dns_fetch("223.5.5.5", path, body, sizeof(body)) == 0) {
+        const char *p = body;
+        while ((p = strstr(p, "\"data\":\"")) != NULL) {
+            p += 8;
+            if (parse_ipv4_candidate(p, strlen(p), out_addr) == 0) return 0;
+        }
+    }
+    return -1;
+}
+
+static int resolve_host_ipv4(const char *host, int timeout_sec, struct in_addr *out_addr, char *err_buf, size_t err_cap) {
+    if (dns_cache_lookup(host, out_addr)) {
+        return 0;
+    }
+
+    int sys_ok = 0;
+    int sys_rc = 0;
+#ifndef HOST_TEST
+    if (sceNetInit() == 0) {
+        int pool_id = sceNetPoolCreate("ps5stats_dns", 32 * 1024, 0);
+        if (pool_id >= 0) {
+            int rid = sceNetResolverCreate("ps5stats_res", pool_id, 0);
+            if (rid >= 0) {
+                int to_us = (timeout_sec > 0 && timeout_sec < 3 ? timeout_sec : 3) * 1000000;
+                sys_rc = sceNetResolverStartNtoa(rid, host, out_addr, to_us, 1, 0);
+                if (sys_rc == 0 && out_addr->s_addr != 0 && (ntohl(out_addr->s_addr) >> 24) != 127) {
+                    sys_ok = 1;
+                }
+                sceNetResolverDestroy(rid);
+            } else {
+                sys_rc = rid;
+            }
+            sceNetPoolDestroy(pool_id);
+        } else {
+            sys_rc = pool_id;
+        }
+    }
+#else
+    (void)timeout_sec;
+    const char *skip_sys = getenv("PS5STATS_SKIP_SYS_DNS");
+    if (!skip_sys || strcmp(skip_sys, "1") != 0) {
+        struct addrinfo hints, *res = NULL;
+        memset(&hints, 0, sizeof(hints));
+        hints.ai_family = AF_INET;
+        hints.ai_socktype = SOCK_STREAM;
+        int gai = getaddrinfo(host, NULL, &hints, &res);
+        if (gai == 0 && res) {
+            struct sockaddr_in *s4 = (struct sockaddr_in *)res->ai_addr;
+            if (s4->sin_addr.s_addr != 0 && (ntohl(s4->sin_addr.s_addr) >> 24) != 127) {
+                *out_addr = s4->sin_addr;
+                sys_ok = 1;
+            }
+        }
+        if (res) freeaddrinfo(res);
+        sys_rc = gai;
+    } else {
+        sys_rc = -1;
+    }
+#endif
+    if (sys_ok) {
+        dns_cache_store(host, *out_addr);
+        return 0;
+    }
+
+    /* System DNS is often pointed at 127.0.0.1/127.0.0.2 or update-blocking DNS on modded PS5s.
+     * Fall back inside this process ONLY for ps.metrolabs.mobi without altering any console
+     * DNS settings, so Sony/PSN blocklists remain completely untouched. */
+    if (strcasecmp(host, "ps.metrolabs.mobi") == 0) {
+        static const char *const public_dns[] = {"223.5.5.5", "119.29.29.29", "1.1.1.1", "8.8.8.8"};
+        for (size_t i = 0; i < sizeof(public_dns) / sizeof(*public_dns); i++) {
+            if (udp_dns_query_one(public_dns[i], host, out_addr) == 0) {
+                ps5stats_log("dns: system rc=0x%08x, resolved %s via UDP %s", (unsigned)sys_rc, host, public_dns[i]);
+                dns_cache_store(host, *out_addr);
+                return 0;
+            }
+        }
+
+        if (http_dns_resolve(host, out_addr) == 0) {
+            ps5stats_log("dns: system rc=0x%08x, resolved %s via HTTP DNS", (unsigned)sys_rc, host);
+            dns_cache_store(host, *out_addr);
+            return 0;
+        }
+    }
+
+#ifndef HOST_TEST
+    snprintf(err_buf, err_cap, "dns_0x%08x", (unsigned)sys_rc);
+#else
+    snprintf(err_buf, err_cap, "dns_failed_%d", sys_rc);
+#endif
+    return -1;
+}
+
 static int resolve_and_connect(const char *host, uint16_t port, const char *resolve_ip, int timeout_sec, char *err_buf, size_t err_cap) {
     struct sockaddr_in sin;
     memset(&sin, 0, sizeof(sin));
     sin.sin_family = AF_INET;
     sin.sin_port = htons(port);
 
+    int used_cache = 0;
     if (resolve_ip && resolve_ip[0] != '\0') {
         if (inet_pton(AF_INET, resolve_ip, &sin.sin_addr) != 1) {
             snprintf(err_buf, err_cap, "invalid resolve_ip");
@@ -210,45 +566,10 @@ static int resolve_and_connect(const char *host, uint16_t port, const char *reso
     } else if (inet_pton(AF_INET, host, &sin.sin_addr) == 1) {
         /* literal IPv4 */
     } else {
-#ifndef HOST_TEST
-        if (sceNetInit() < 0) {
-            snprintf(err_buf, err_cap, "sceNetInit failed");
+        used_cache = dns_cache_lookup(host, &sin.sin_addr);
+        if (!used_cache && resolve_host_ipv4(host, timeout_sec, &sin.sin_addr, err_buf, err_cap) != 0) {
             return -1;
         }
-        int pool_id = sceNetPoolCreate("ps5stats_dns", 32 * 1024, 0);
-        if (pool_id < 0) {
-            snprintf(err_buf, err_cap, "sceNetPoolCreate 0x%08x", (unsigned)pool_id);
-            return -1;
-        }
-        int rid = sceNetResolverCreate("ps5stats_res", pool_id, 0);
-        if (rid < 0) {
-            sceNetPoolDestroy(pool_id);
-            snprintf(err_buf, err_cap, "sceNetResolverCreate 0x%08x", (unsigned)rid);
-            return -1;
-        }
-        int to_us = (timeout_sec > 0 ? timeout_sec : 10) * 1000000;
-        int rc = sceNetResolverStartNtoa(rid, host, &sin.sin_addr, to_us, 2, 0);
-        sceNetResolverDestroy(rid);
-        sceNetPoolDestroy(pool_id);
-        if (rc < 0) {
-            snprintf(err_buf, err_cap, "dns_0x%08x", (unsigned)rc);
-            return -1;
-        }
-#else
-        struct addrinfo hints, *res = NULL;
-        memset(&hints, 0, sizeof(hints));
-        hints.ai_family = AF_INET;
-        hints.ai_socktype = SOCK_STREAM;
-        char port_str[16];
-        snprintf(port_str, sizeof(port_str), "%u", (unsigned)port);
-        int gai = getaddrinfo(host, port_str, &hints, &res);
-        if (gai != 0 || !res) {
-            snprintf(err_buf, err_cap, "dns: %s", gai_strerror(gai));
-            return -1;
-        }
-        memcpy(&sin, res->ai_addr, sizeof(sin));
-        freeaddrinfo(res);
-#endif
     }
 
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -264,8 +585,24 @@ static int resolve_and_connect(const char *host, uint16_t port, const char *reso
     (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
     if (connect(fd, (struct sockaddr *)&sin, sizeof(sin)) != 0) {
-        snprintf(err_buf, err_cap, "connect: %s", strerror(errno));
+        int conn_err = errno;
         close(fd);
+        if (used_cache) {
+            dns_cache_evict(host);
+            if (resolve_host_ipv4(host, timeout_sec, &sin.sin_addr, err_buf, err_cap) == 0) {
+                fd = socket(AF_INET, SOCK_STREAM, 0);
+                if (fd >= 0) {
+                    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+                    (void)setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+                    if (connect(fd, (struct sockaddr *)&sin, sizeof(sin)) == 0) {
+                        return fd;
+                    }
+                    conn_err = errno;
+                    close(fd);
+                }
+            }
+        }
+        snprintf(err_buf, err_cap, "connect: %s", strerror(conn_err));
         return -1;
     }
 
@@ -546,6 +883,15 @@ static int perform_http_primary(const net_request_t *req, const ps5stats_url_par
         }
 
         br_ssl_client_init_full(&sc, &xc, g_anchors, g_anchors_num);
+        {
+            time_t now_ts = time(NULL);
+            if (now_ts < (time_t)1767225600LL) {
+                /* Guard against uncalibrated / CMOS-reset console clocks (< 2026-01-01) triggering BR_ERR_X509_EXPIRED. */
+                const uint32_t floor_ts = 1796256000u; /* 2026-12-03 00:00:00 UTC */
+                br_x509_minimal_set_time(&xc, (uint32_t)(floor_ts / 86400u) + 719528u, (uint32_t)(floor_ts % 86400u));
+                ps5stats_log("tls: console clock %lld < 2026, using build floor", (long long)now_ts);
+            }
+        }
         br_ssl_engine_set_versions(&sc.eng, BR_TLS12, BR_TLS12);
         br_ssl_engine_inject_entropy(&sc.eng, seed, sizeof(seed));
         memset(seed, 0, sizeof(seed));

@@ -103,6 +103,7 @@ flowchart LR
 - **Where the shortcut appears & direct LAN URL**: `psstats-connect.elf` registers the `PSStats` tile under the PS5 **Media** tab (top-left switch on the home screen) and listens on port `7788` (falling back to `7789` / `7790` if busy, with a 30-minute run timeout). If the browser does not pop up automatically or the Media tab hides tiles on an offline console, open `http://<PS5_LAN_IP>:7788/` from any browser on the same network while the ELF is running.
 - **No re-scanning after a reboot**: Once paired, the per-user device token is persisted to internal storage at `/data/ps5stats/device_<uid>.json`. Rebooting a soft-jailbroken PS5 clears only active RAM processes; after re-running your jailbreak (such as Y2JB, BD-JB or Lua) and loading `psstats-connect.elf` again, it reads the saved token and resumes syncing automatically without re-scanning unless unlinked from the website.
 - **Skip manual ELF sending with an autoloader**: Place `psstats-connect.elf` inside your Payload Manager / Y2JB Autoloader `autoload` folder and add it to `autoload.txt` so it launches automatically every time you re-jailbreak.
+- **Works with anti-ban / update-blocking DNS (`127.0.0.1` / `127.0.0.2`)**: **Never modifies PS5 system DNS settings** and never resolves Sony/PSN domains. When console DNS refuses or blocks resolution for `ps.metrolabs.mobi` (such as `dns_0x8041013d`), the payload resolves only `ps.metrolabs.mobi` in-process via public UDP DNS and HTTP-DNS while still verifying TLS certificates and guarding against uncalibrated console clocks.
 
 ---
 

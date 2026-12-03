@@ -56,6 +56,26 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
   };
   const rtl = () => lang === "ar" || lang === "fa";
   const isZh = () => lang === "zh-CN";
+  function formatSyncError(raw) {
+    if (!raw) return "";
+    const msg = String(raw);
+    if (msg.indexOf("dns_") === 0) {
+      return isZh()
+        ? "提示：域名解析失败（" + msg + "）。客户端已内置防ban DNS（127.0.0.1 / 127.0.0.2）绕过；若仍失败，请检查路由器网络能否连接外网。"
+        : "DNS resolution failed (" + msg + "). Anti-ban DNS (127.0.0.1 / 127.0.0.2) bypass is built in; check your router's internet access.";
+    }
+    if (msg.indexOf("tls_53") === 0 || msg.indexOf("tls_54") === 0) {
+      return isZh()
+        ? "提示：安全证书校验失败（" + msg + "）。请检查 PS5 系统「日期与时间」是否正确，或网络是否被代理拦截。"
+        : "TLS certificate error (" + msg + "). Check your PS5 Date & Time settings or network proxy.";
+    }
+    if (msg.indexOf("connect:") === 0 || msg.indexOf("socket:") === 0 || msg === "send_error") {
+      return isZh()
+        ? "提示：无法连接到 ps.metrolabs.mobi（" + msg + "）。请确认 PS5 已接入可联网的 Wi-Fi 或网线。"
+        : "Unable to reach ps.metrolabs.mobi (" + msg + "). Please verify your PS5 has internet access.";
+    }
+    return (isZh() ? "提示：" : "") + msg;
+  }
   const currentGames = () => tab === "trophies" ? library.trophyGames : library.games;
   const current = () => library.byId.get(selected);
   const hasAwards = g => !!g.trophies && g.trophies.supported !== false && g.trophies.total > 0;
@@ -494,7 +514,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     box.append(grid);
 
     if (syncInfo.lastError) {
-      box.append(node("p", "pair-sub", (isZh() ? "提示：" : "") + syncInfo.lastError));
+      box.append(node("p", "pair-sub", formatSyncError(syncInfo.lastError)));
     }
 
     const acts = node("div", "sync-actions");
