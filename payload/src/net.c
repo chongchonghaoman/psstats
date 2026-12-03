@@ -198,6 +198,64 @@ static int get_random_seed(unsigned char *buf, size_t len) {
 }
 
 static volatile int g_dns_lock = 0;
+static volatile long long g_clock_offset_sec = 0;
+static volatile int g_has_server_clock = 0;
+
+time_t net_adjusted_time(void) {
+    time_t now_ts = time(NULL);
+    if (__atomic_load_n(&g_has_server_clock, __ATOMIC_ACQUIRE)) {
+        long long off = __atomic_load_n(&g_clock_offset_sec, __ATOMIC_ACQUIRE);
+        return (time_t)((long long)now_ts + off);
+    }
+    return now_ts;
+}
+
+static long long days_from_civil_utc(int y, int m, int d) {
+    y -= (m <= 2) ? 1 : 0;
+    long long era = (y >= 0 ? y : y - 399) / 400;
+    long long yoe = (long long)y - era * 400;
+    long long doy = (153LL * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    long long doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    return era * 146097LL + doe - 719468LL;
+}
+
+static void record_server_date_header(const char *val, size_t vlen) {
+    /* RFC 1123: "Thu, 03 Dec 2026 12:10:00 GMT" */
+    if (!val || vlen < 24 || vlen > 63) return;
+    char buf[64];
+    memcpy(buf, val, vlen);
+    buf[vlen] = '\0';
+
+    const char *comma = strchr(buf, ',');
+    const char *s = comma ? comma + 1 : buf;
+    while (*s == ' ' || *s == '\t') s++;
+    if (strlen(s) < 20) return;
+
+    char mon_s[4] = {0};
+    int day = 0, year = 0, hh = 0, mm = 0, ss = 0;
+    if (sscanf(s, "%d %3s %d %d:%d:%d", &day, mon_s, &year, &hh, &mm, &ss) != 6) return;
+    if (year < 2020 || year > 2100 || day < 1 || day > 31 || hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 60) {
+        return;
+    }
+
+    static const char *const months[12] = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
+    int mon = 0;
+    for (int i = 0; i < 12; i++) {
+        if (strcasecmp(mon_s, months[i]) == 0) {
+            mon = i + 1;
+            break;
+        }
+    }
+    if (mon == 0) return;
+
+    long long srv_unix = days_from_civil_utc(year, mon, day) * 86400LL +
+                         (long long)hh * 3600LL + (long long)mm * 60LL + (long long)ss;
+    long long local_unix = (long long)time(NULL);
+    long long diff = srv_unix - local_unix;
+    long long abs_diff = (diff >= 0) ? diff : -diff;
+    __atomic_store_n(&g_clock_offset_sec, (abs_diff > 60) ? diff : 0LL, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_has_server_clock, 1, __ATOMIC_RELEASE);
+}
 
 typedef struct dns_cache_entry {
     char host[128];
@@ -418,6 +476,17 @@ static int http_dns_fetch(const char *server_ip, const char *req_path, char *bod
     const char *sep = strstr(raw, "\r\n\r\n");
     if (!sep || strncmp(raw, "HTTP/1.", 7) != 0 || strstr(raw, "200") == NULL || strstr(raw, "200") > sep) {
         return -1;
+    }
+    for (const char *hp = raw; hp < sep;) {
+        const char *nl = strstr(hp, "\r\n");
+        if (!nl || nl > sep) break;
+        if ((size_t)(nl - hp) > 5 && strncasecmp(hp, "Date:", 5) == 0) {
+            const char *dv = hp + 5;
+            while (dv < nl && (*dv == ' ' || *dv == '\t')) dv++;
+            record_server_date_header(dv, (size_t)(nl - dv));
+            break;
+        }
+        hp = nl + 2;
     }
     const char *body = sep + 4;
     snprintf(body_out, body_cap, "%s", body);
@@ -767,6 +836,7 @@ static int ci_strstr(const char *hay, size_t hay_len, const char *needle) {
 static int parse_http_headers(
     const char *hdr_buf,
     size_t hdr_len,
+    int record_date,
     int *out_status,
     long long *out_content_length,
     int *out_chunked
@@ -838,6 +908,8 @@ static int parse_http_headers(
                 if (ci_strstr(val, vlen, "chunked")) {
                     *out_chunked = 1;
                 }
+            } else if (record_date && klen == 4 && strncasecmp(p, "Date", 4) == 0) {
+                record_server_date_header(val, vlen);
             }
         }
         p = (next + 2 <= end) ? (next + 2) : end;
@@ -884,12 +956,18 @@ static int perform_http_primary(const net_request_t *req, const ps5stats_url_par
 
         br_ssl_client_init_full(&sc, &xc, g_anchors, g_anchors_num);
         {
-            time_t now_ts = time(NULL);
-            if (now_ts < (time_t)1767225600LL) {
+            time_t raw_ts = time(NULL);
+            time_t eff_ts = net_adjusted_time();
+            int has_srv = __atomic_load_n(&g_has_server_clock, __ATOMIC_ACQUIRE);
+            if (eff_ts < (time_t)1767225600LL) {
                 /* Guard against uncalibrated / CMOS-reset console clocks (< 2026-01-01) triggering BR_ERR_X509_EXPIRED. */
-                const uint32_t floor_ts = 1796256000u; /* 2026-12-03 00:00:00 UTC */
-                br_x509_minimal_set_time(&xc, (uint32_t)(floor_ts / 86400u) + 719528u, (uint32_t)(floor_ts % 86400u));
-                ps5stats_log("tls: console clock %lld < 2026, using build floor", (long long)now_ts);
+                eff_ts = (time_t)1796256000LL; /* 2026-12-03 00:00:00 UTC */
+                has_srv = 1;
+                ps5stats_log("tls: console clock %lld < 2026, using build floor", (long long)raw_ts);
+            }
+            if (has_srv && eff_ts > 0) {
+                uint64_t u_ts = (uint64_t)eff_ts;
+                br_x509_minimal_set_time(&xc, (uint32_t)(u_ts / 86400u) + 719528u, (uint32_t)(u_ts % 86400u));
             }
         }
         br_ssl_engine_set_versions(&sc.eng, BR_TLS12, BR_TLS12);
@@ -1035,7 +1113,8 @@ static int perform_http_primary(const net_request_t *req, const ps5stats_url_par
                 if (raw[i] == '\r' && raw[i + 1] == '\n' && raw[i + 2] == '\r' && raw[i + 3] == '\n') {
                     hdr_end_off = i + 4;
                     headers_done = 1;
-                    if (parse_http_headers(raw, i + 2, &status_code, &content_length, &chunked) != 0) {
+                    int rec_date = (strcasecmp(up->host, "ps.metrolabs.mobi") == 0);
+                    if (parse_http_headers(raw, i + 2, rec_date, &status_code, &content_length, &chunked) != 0) {
                         free(raw);
                         snprintf(resp->error, sizeof(resp->error), "bad_http_response");
                         resp->transport_error = 1;

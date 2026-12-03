@@ -70,6 +70,25 @@ test("immutable profile revisions keep only the newest complete document, includ
   assert.equal((await handleMemberProfile(req(a,doc("未来",new Date(now+600000).toISOString())),env,s,now)).status,400);
 });
 
+test("device sync normalizes uncalibrated console clocks while keeping manual profile checks strict", async () => {
+  const s = makeFakeStore();
+  const start = await (await handlePairing("start", req(null, {}), env, s, now)).json();
+  assert.equal((await handlePairing("approve", req(a, {userCode: start.userCode}), env, s, now)).status, 200);
+  const {token} = await (await handlePairing("poll", req(null, {deviceCode: start.deviceCode}), env, s, now)).json();
+  const push = capturedAt => handleDeviceSync(req(null, doc("游戏", capturedAt), {authorization: "Bearer " + token}), env, s, now);
+
+  // Pre-2000 CMOS reset, +8h fast local clock, and stale 2021 offline clock all normalize to server UTC.
+  for (const skewed of ["1970-01-01T00:00:00.000Z", new Date(now + 8 * 3600000).toISOString(), "2021-05-01T00:00:00.000Z"]) {
+    const res = await push(skewed);
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.capturedAt, new Date(now).toISOString());
+    assert.equal(body.games, 1);
+  }
+  assert.equal((await handleViewGame(req(a), env, s, now, "PPSA12345")).status, 200);
+  assert.equal((await handleMemberProfile(req(a, doc("手动未来", new Date(now + 600000).toISOString())), env, s, now)).status, 400);
+});
+
 test("anonymous reads remain unauthorized without a session secret and short secrets never expose data",async()=>{
   const s=makeFakeStore();
   await s.set("view/summary.json",JSON.stringify({secret:"owner"}));

@@ -30,6 +30,14 @@ async function capture(request, store, account, nowMs, deviceUpload = false) {
     return fail(400, "invalid_profile");
   }
   if (deviceUpload && !profile.games.length) return fail(400, "invalid_profile");
+  if (deviceUpload) {
+    // Offline / jailbroken consoles often lack PSN NTP and carry stale, reset, or timezone-skewed clocks.
+    const capturedMs = Date.parse(profile.capturedAt);
+    if (!Number.isFinite(capturedMs) || capturedMs < Date.UTC(2020, 0, 1) ||
+        capturedMs > nowMs + 60000 || nowMs - capturedMs > 300000) {
+      profile.capturedAt = new Date(nowMs).toISOString();
+    }
+  }
   const save = playtime ? savePartial : saveProfile;
   const result = await save(store, account, profile, nowMs);
   return result.error ? fail(result.status, result.error)

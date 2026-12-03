@@ -540,7 +540,7 @@ static void perform_sync_step(int force) {
             memcpy(g_sync.last_synced_sha, sha, 32);
             g_sync.has_synced_sha = 1;
             g_sync.covers_synced = 0;
-            g_sync.last_sync_at = (long long)time(NULL);
+            g_sync.last_sync_at = (long long)net_adjusted_time();
             g_sync.last_sync_games = games_cnt;
             g_sync.last_error[0] = '\0';
             profile_ok = 1;

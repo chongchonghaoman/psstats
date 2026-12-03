@@ -6,6 +6,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <time.h>
 
 #define PS5STATS_MAX_HTTP_RESP (1024u * 1024u)
 
@@ -51,6 +52,7 @@ int net_insecure_fallback_used(void);
 void net_reset_fallback_flag(void);
 
 const char *net_br_error_name(int err);
+time_t net_adjusted_time(void);
 
 #ifdef HOST_TEST
 typedef int (*net_test_transport_fn)(const net_request_t *req, net_response_t *resp, void *ctx);

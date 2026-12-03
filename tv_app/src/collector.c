@@ -3,6 +3,7 @@
 #include "cJSON.h"
 #include "common.h"
 #include "json.h"
+#include "net.h"
 #include "sqlite3.h"
 
 #include <ctype.h>
@@ -883,7 +884,7 @@ typedef struct collected_game {
 
 int collector_collect_profile(tv_snapshot_t *out) {
     memset(out, 0, sizeof(*out));
-    out->captured_at = time(NULL);
+    out->captured_at = net_adjusted_time();
 
     char host[PATH_MAX], uri[PATH_MAX + 32];
     const char *app_db_host = rootpath(APP_DB_PATH, host, sizeof(host));

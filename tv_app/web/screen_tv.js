@@ -74,6 +74,16 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
         ? "提示：无法连接到 ps.metrolabs.mobi（" + msg + "）。请确认 PS5 已接入可联网的 Wi-Fi 或网线。"
         : "Unable to reach ps.metrolabs.mobi (" + msg + "). Please verify your PS5 has internet access.";
     }
+    if (msg === "invalid_capture_time") {
+      return isZh()
+        ? "提示：采集时间戳异常（invalid_capture_time），通常是 PS5 系统日期与时间未校准，点「重新扫描本机数据」或更新到最新官网客户端即可自动对齐。"
+        : "Capture timestamp rejected (invalid_capture_time) due to uncalibrated PS5 system clock. Rescan or update psstats-connect.elf to sync automatically.";
+    }
+    if (msg === "older_profile") {
+      return isZh()
+        ? "提示：服务端已有更新版本的同步记录（older_profile），请点「重新扫描本机数据」后再试。"
+        : "Server already has a newer snapshot (older_profile). Tap Refresh and sync again.";
+    }
     return (isZh() ? "提示：" : "") + msg;
   }
   const currentGames = () => tab === "trophies" ? library.trophyGames : library.games;
