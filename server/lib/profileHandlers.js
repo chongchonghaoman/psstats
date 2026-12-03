@@ -25,6 +25,17 @@ async function capture(request, store, account, nowMs, deviceUpload = false) {
     playtime = deviceUpload && input?.schema === "ps5stats.playtime/1";
     if (playtimeHeader && !playtime) return fail(400, "invalid_profile");
     if (playtime && body.buffer.byteLength > MAX_PARTIAL_BYTES) return fail(413, "body_too_large");
+    if (deviceUpload && !playtime && Array.isArray(input?.games)) {
+      for (const g of input.games) {
+        if (typeof g?.name === "string" && g.name.length > 512) g.name = g.name.slice(0, 512);
+        if (Array.isArray(g?.trophies?.list)) {
+          for (const tr of g.trophies.list) {
+            if (typeof tr?.name === "string" && tr.name.length > 512) tr.name = tr.name.slice(0, 512);
+            if (typeof tr?.detail === "string" && tr.detail.length > 4096) tr.detail = tr.detail.slice(0, 4096);
+          }
+        }
+      }
+    }
     profile = playtime ? normalizePartial(input) : normalizeProfile(input);
   } catch {
     return fail(400, "invalid_profile");

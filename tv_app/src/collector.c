@@ -134,6 +134,28 @@ static void trim_text(char *s) {
     s[len] = '\0';
 }
 
+static char *dup_utf8_capped(const char *src, size_t max_bytes) {
+    if (!src) return NULL;
+    size_t slen = strlen(src);
+    if (slen > max_bytes) {
+        size_t n = max_bytes;
+        while (n > 0 && (((unsigned char)src[n]) & 0xC0u) == 0x80u) {
+            n--;
+        }
+        slen = n;
+    }
+    char *out = (char *)malloc(slen + 1);
+    if (!out) return NULL;
+    memcpy(out, src, slen);
+    out[slen] = '\0';
+    trim_text(out);
+    if (out[0] == '\0') {
+        free(out);
+        return NULL;
+    }
+    return out;
+}
+
 static void read_username_dat(const char *uid_hex, int32_t fg_id, char out[128]) {
     char logical[PATH_MAX];
     snprintf(logical, sizeof(logical), "/user/home/%s/username.dat", uid_hex);
@@ -557,7 +579,7 @@ static void walk_ucp_meta(const cJSON *node, trophy_set_t *ts, int depth) {
         const char *sn = parse_str_field(node, set_keys, sizeof(set_keys) / sizeof(*set_keys));
         /* Only pick top-level / non-trophy object setName */
         if (sn && parse_id_json(node) < 0) {
-            ts->set_name = strdup(sn);
+            ts->set_name = dup_utf8_capped(sn, 512);
         }
     }
 
@@ -571,8 +593,8 @@ static void walk_ucp_meta(const cJSON *node, trophy_set_t *ts, int depth) {
                 if (id >= 0 && (nm || dt)) {
                     trophy_item_t *it = trophy_set_ensure(ts, id);
                     if (it) {
-                        if (nm && !it->name) it->name = strdup(nm);
-                        if (dt && !it->detail) it->detail = strdup(dt);
+                        if (nm && !it->name) it->name = dup_utf8_capped(nm, 512);
+                        if (dt && !it->detail) it->detail = dup_utf8_capped(dt, 2048);
                         int found_h = 0;
                         int h = parse_hidden_json(item, &found_h);
                         if (found_h) it->hidden = h;
@@ -800,7 +822,7 @@ int collector_read_cover(const char *title_id, uint8_t **out_buf, size_t *out_le
     return -1;
 }
 
-static void write_trophy_set_json(json_buf_t *jb, const trophy_set_t *ts) {
+static void write_trophy_set_json(json_buf_t *jb, const trophy_set_t *ts, int include_details) {
     if (!ts || !ts->supported || ts->count == 0) {
         jb_puts(jb, "{\"supported\":false,\"total\":0,\"earned\":0,\"list\":[]}");
         return;
@@ -834,7 +856,7 @@ static void write_trophy_set_json(json_buf_t *jb, const trophy_set_t *ts) {
             jb_puts(jb, ",\"name\":");
             jb_str(jb, it->name);
         }
-        if (it->detail && it->detail[0] != '\0') {
+        if (include_details && it->detail && it->detail[0] != '\0') {
             jb_puts(jb, ",\"detail\":");
             jb_str(jb, it->detail);
         }
@@ -939,9 +961,10 @@ int collector_collect_profile(tv_snapshot_t *out) {
             while (sqlite3_step(rows) == SQLITE_ROW && n_games < MAX_COLLECT_GAMES) {
                 const char *tid = (const char *)sqlite3_column_text(rows, 0);
                 const char *tname = (const char *)sqlite3_column_text(rows, 1);
-                sqlite3_int64 secs = sqlite3_column_int64(rows, 2);
+                int sec_type = sqlite3_column_type(rows, 2);
+                sqlite3_int64 secs = (sec_type == SQLITE_INTEGER) ? sqlite3_column_int64(rows, 2) : 0;
                 if (!tid || !is_valid_title_id(tid) || !is_game_name_allowed(tname)) continue;
-                if (sqlite3_column_type(rows, 2) != SQLITE_INTEGER || secs < 0 || secs > 1000000000) continue;
+                if ((sec_type != SQLITE_INTEGER && sec_type != SQLITE_NULL) || secs < 0 || secs > 1000000000) continue;
 
                 int dup = 0;
                 for (size_t i = 0; i < n_games; i++) {
@@ -949,11 +972,14 @@ int collector_collect_profile(tv_snapshot_t *out) {
                 }
                 if (dup) continue;
 
-                collected_game_t *g = &games[n_games++];
+                collected_game_t *g = &games[n_games];
+                memset(g, 0, sizeof(*g));
                 snprintf(g->title_id, sizeof(g->title_id), "%s", tid);
                 for (char *p = g->title_id; *p; p++) *p = (char)toupper((unsigned char)*p);
                 snprintf(g->name, sizeof(g->name), "%s", tname);
                 trim_text(g->name);
+                if (g->name[0] == '\0') continue;
+                n_games++;
                 snprintf(g->platform, sizeof(g->platform), "%s", strncmp(g->title_id, "CUSA", 4) == 0 ? "ps4" : "ps5");
                 g->playtime_sec = (long long)secs;
                 const char *lp = (const char *)sqlite3_column_text(rows, 3);
@@ -989,11 +1015,17 @@ int collector_collect_profile(tv_snapshot_t *out) {
                 trophy_set_free(&ts);
                 continue;
             }
-            collected_game_t *g = &games[n_games++];
+            collected_game_t *g = &games[n_games];
+            memset(g, 0, sizeof(*g));
             memcpy(g->title_id, nde->d_name, 13);
             memcpy(g->npwr, nde->d_name, 13);
             snprintf(g->name, sizeof(g->name), "%s", ts.set_name);
             trim_text(g->name);
+            if (g->name[0] == '\0') {
+                trophy_set_free(&ts);
+                continue;
+            }
+            n_games++;
             snprintf(g->platform, sizeof(g->platform), "ps5");
             g->trophy_only = 1;
             g->has_cover = has_ic;
@@ -1009,66 +1041,78 @@ int collector_collect_profile(tv_snapshot_t *out) {
         strftime(captured_iso, sizeof(captured_iso), "%Y-%m-%dT%H:%M:%S.000Z", &tm_cap);
     }
 
-    json_buf_t prof, art;
-    if (jb_init(&prof, 8192, 1900u * 1024u) != 0 || jb_init(&art, 1024, 128u * 1024u) != 0) {
+    json_buf_t prof = {0}, art = {0};
+    size_t player_data_start = 0;
+    int encoded = 0;
+    for (int include_details = 1; include_details >= 0; include_details--) {
+        memset(&prof, 0, sizeof(prof));
+        memset(&art, 0, sizeof(art));
+        if (jb_init(&prof, 8192, 1900u * 1024u) != 0 || jb_init(&art, 1024, 128u * 1024u) != 0) {
+            jb_free(&prof);
+            jb_free(&art);
+            break;
+        }
+
+        jb_puts(&prof, "{\"schema\":\"ps5stats.profile/1\",\"capturedAt\":");
+        jb_str(&prof, captured_iso);
+        /* A rescan gets a fresh timestamp even when the player's data is identical. */
+        player_data_start = prof.len;
+        jb_puts(&prof, ",\"profileName\":");
+        jb_str(&prof, out->profile_name);
+        jb_puts(&prof, ",\"games\":[");
+
+        jb_putc(&art, '{');
+        int art_cnt = 0;
+
+        for (size_t i = 0; i < n_games; i++) {
+            collected_game_t *g = &games[i];
+            if (i > 0) jb_putc(&prof, ',');
+            jb_puts(&prof, "{\"titleId\":");
+            jb_str(&prof, g->title_id);
+            jb_puts(&prof, ",\"name\":");
+            jb_str(&prof, g->name);
+            jb_puts(&prof, ",\"platform\":");
+            jb_str(&prof, g->platform);
+            jb_printf(&prof, ",\"playtimeSec\":%lld,\"lastPlayed\":", g->playtime_sec);
+            if (g->last_played[0] != '\0') jb_str(&prof, g->last_played);
+            else jb_null(&prof);
+            if (g->npwr[0] != '\0') {
+                jb_puts(&prof, ",\"npwr\":");
+                jb_str(&prof, g->npwr);
+            }
+            if (g->trophy_only) jb_puts(&prof, ",\"trophyOnly\":true");
+            if (g->trophies.supported) {
+                jb_puts(&prof, ",\"trophies\":");
+                write_trophy_set_json(&prof, &g->trophies, include_details);
+            }
+            jb_putc(&prof, '}');
+
+            if (g->has_cover) {
+                if (art_cnt++ > 0) jb_putc(&art, ',');
+                jb_str(&art, g->title_id);
+                jb_puts(&art, ":\"/api/cover/");
+                jb_puts(&art, g->title_id);
+                jb_putc(&art, '"');
+            }
+        }
+
+        jb_puts(&prof, "]}");
+        jb_putc(&art, '}');
+
+        if (!prof.oom && !prof.truncated && !art.oom && !art.truncated) {
+            encoded = 1;
+            break;
+        }
+        ps5stats_log("collector: payload exceeded budget (details=%d), %s",
+                     include_details, include_details ? "retrying compact mode" : "aborting");
         jb_free(&prof);
         jb_free(&art);
-        for (size_t i = 0; i < n_games; i++) trophy_set_free(&games[i].trophies);
-        free(games);
-        return -1;
     }
 
-    jb_puts(&prof, "{\"schema\":\"ps5stats.profile/1\",\"capturedAt\":");
-    jb_str(&prof, captured_iso);
-    /* A rescan gets a fresh timestamp even when the player's data is identical. */
-    size_t player_data_start = prof.len;
-    jb_puts(&prof, ",\"profileName\":");
-    jb_str(&prof, out->profile_name);
-    jb_puts(&prof, ",\"games\":[");
-
-    jb_putc(&art, '{');
-    int art_cnt = 0;
-
-    for (size_t i = 0; i < n_games; i++) {
-        collected_game_t *g = &games[i];
-        if (i > 0) jb_putc(&prof, ',');
-        jb_puts(&prof, "{\"titleId\":");
-        jb_str(&prof, g->title_id);
-        jb_puts(&prof, ",\"name\":");
-        jb_str(&prof, g->name);
-        jb_puts(&prof, ",\"platform\":");
-        jb_str(&prof, g->platform);
-        jb_printf(&prof, ",\"playtimeSec\":%lld,\"lastPlayed\":", g->playtime_sec);
-        if (g->last_played[0] != '\0') jb_str(&prof, g->last_played);
-        else jb_null(&prof);
-        if (g->npwr[0] != '\0') {
-            jb_puts(&prof, ",\"npwr\":");
-            jb_str(&prof, g->npwr);
-        }
-        if (g->trophy_only) jb_puts(&prof, ",\"trophyOnly\":true");
-        if (g->trophies.supported) {
-            jb_puts(&prof, ",\"trophies\":");
-            write_trophy_set_json(&prof, &g->trophies);
-        }
-        jb_putc(&prof, '}');
-
-        if (g->has_cover) {
-            if (art_cnt++ > 0) jb_putc(&art, ',');
-            jb_str(&art, g->title_id);
-            jb_puts(&art, ":\"/api/cover/");
-            jb_puts(&art, g->title_id);
-            jb_putc(&art, '"');
-        }
-        trophy_set_free(&g->trophies);
-    }
+    for (size_t i = 0; i < n_games; i++) trophy_set_free(&games[i].trophies);
     free(games);
 
-    jb_puts(&prof, "]}");
-    jb_putc(&art, '}');
-
-    if (prof.oom || prof.truncated || art.oom || art.truncated) {
-        jb_free(&prof);
-        jb_free(&art);
+    if (!encoded) {
         return -1;
     }
 

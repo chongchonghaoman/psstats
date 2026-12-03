@@ -549,7 +549,7 @@ export function mountConnect(container, {account, code="", lastSyncAt, onImporte
   loadStatus().catch(e=>status(device, e.message, true));
   function watchFirstSync() {
     const generation = ++watchGeneration;
-    const delays = [4000,8000,12000,20000,30000];
+    const delays = [2000,3000,4000,6000,10000,15000];
     const check = async index => {
       if (!container.isConnected || generation !== watchGeneration) return;
       let summary;
@@ -557,7 +557,8 @@ export function mountConnect(container, {account, code="", lastSyncAt, onImporte
       if (!container.isConnected || generation !== watchGeneration) return;
       if (summary?.lastSyncAt && summary.lastSyncAt !== lastSyncAt) {
         lastSyncAt = summary.lastSyncAt;
-        status(pairStatus, t("ui.lastSync") + " · " + stamp(lastSyncAt));
+        const countText = summary?.totals?.games ? " · " + t("games.count", {count: summary.totals.games}) : "";
+        status(pairStatus, t("ui.lastSync") + " · " + stamp(lastSyncAt) + countText);
       } else if (index+1 < delays.length) syncTimer = setTimeout(()=>check(index+1), delays[index+1]);
     };
     syncTimer = setTimeout(()=>check(0), delays[0]);

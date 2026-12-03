@@ -86,6 +86,10 @@ test("device sync normalizes uncalibrated console clocks while keeping manual pr
     assert.equal(body.games, 1);
   }
   assert.equal((await handleViewGame(req(a), env, s, now, "PPSA12345")).status, 200);
+  const longDoc = doc("游戏", new Date(now).toISOString());
+  longDoc.games[0].trophies.list[0].detail = "说明".repeat(2500);
+  longDoc.games[0].trophies.list[0].name = "杯".repeat(400);
+  assert.equal((await handleDeviceSync(req(null, longDoc, {authorization: "Bearer " + token}), env, s, now)).status, 200);
   assert.equal((await handleMemberProfile(req(a, doc("手动未来", new Date(now + 600000).toISOString())), env, s, now)).status, 400);
 });
 

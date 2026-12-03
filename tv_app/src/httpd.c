@@ -199,6 +199,9 @@ static void handle_api_state(int cfd, tv_runtime_t *rt) {
     int port = rt->port;
     long pid = rt->pid;
     uint32_t fw = rt->fw_version;
+    if (rt->ip[0] == '\0' || strcmp(rt->ip, "127.0.0.1") == 0) {
+        tv_get_local_ipv4(rt->ip, sizeof(rt->ip));
+    }
     char ip[64];
     snprintf(ip, sizeof(ip), "%s", rt->ip);
 

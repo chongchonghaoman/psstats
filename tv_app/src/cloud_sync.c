@@ -553,6 +553,13 @@ static void perform_sync_step(int force) {
             const char *srv_err = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(reply, "error"));
             snprintf(g_sync.last_error, sizeof(g_sync.last_error), "%s",
                      srv_err ? srv_err : (err[0] ? err : "同步失败"));
+            if (!g_sync.has_synced_sha) {
+                time_t retry_in = (time_t)(SYNC_INTERVAL_SEC < 20 ? SYNC_INTERVAL_SEC : 20);
+                time_t soon = time(NULL) + retry_in;
+                if (soon < g_sync.next_auto_sync_at || g_sync.next_auto_sync_at == 0) {
+                    g_sync.next_auto_sync_at = soon;
+                }
+            }
             ps5stats_log("cloud_sync: sync failed status=%d err=%s", status, g_sync.last_error);
         }
         pthread_mutex_unlock(&g_sync.mu);
