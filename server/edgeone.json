@@ -1,6 +1,13 @@
 {
   "buildCommand": "node tools/build_public.mjs",
   "outputDirectory": "public",
+  "headers": [
+    {"source": "/", "headers": [{"key": "Vary", "value": "Cookie, Sec-Fetch-Site, Accept-Encoding"}]},
+    {"source": "/index.html", "headers": [{"key": "Vary", "value": "Cookie, Sec-Fetch-Site, Accept-Encoding"}]},
+    {"source": "/first-visit.html", "headers": [{"key": "Vary", "value": "Cookie, Sec-Fetch-Site, Accept-Encoding"}]},
+    {"source": "/icons/*", "headers": [{"key": "Cache-Control", "value": "public, max-age=0, must-revalidate"}]},
+    {"source": "/assets/__RELEASE__/*", "headers": [{"key": "Cache-Control", "value": "public, max-age=31536000, immutable"}]}
+  ],
   "redirects": [{"source": "/edgeone.json", "destination": "/", "statusCode": 302}],
   "cloudFunctions": {"nodejs": {"maxDuration": 120}},
   "schedules": [

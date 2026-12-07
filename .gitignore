@@ -48,3 +48,15 @@ tv_app/build/
 /out/ps5stats-survey.elf*
 /tests/host_test.sh
 /tests/readonly_check.sh
+
+# Local reports, browser tooling and build copies
+/agy-results/
+/node_modules/
+/package.json
+/package-lock.json
+*.bak*
+/run-codex-reddit*.cmd
+/task-reddit-en*.txt
+/out/reddit-en/
+/out/*.elf
+/out/*.elf.sha256

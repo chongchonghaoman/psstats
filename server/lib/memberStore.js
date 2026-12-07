@@ -4,6 +4,10 @@ import { isValidGameId, projectEntry, projectGame } from "./memberProfile.js";
 import { readIdentity } from "./memberIdentity.js";
 import { getJson, listKeys, resolveStore } from "./store.js";
 
+const allowedCoversByStore = new WeakMap();
+const ALLOWLIST_TTL_MS = 10_000;
+const MAX_CACHED_ACCOUNTS = 64;
+
 function memberBase(account) {
   if (account?.kind !== "member" || !/^[0-9a-f]{32}$/.test(account.id)) {
     throw new Error("Invalid player account");
@@ -36,6 +40,37 @@ export async function readMemberCovers(store, account) {
   return sanitizeCoverMap(raw?.covers);
 }
 
+export async function isMemberCoverAllowed(store, account, hash, nowMs) {
+  const root = resolveStore(store);
+  const key = coversKey(account);
+  let entries = allowedCoversByStore.get(root);
+  if (!entries) {
+    entries = new Map();
+    allowedCoversByStore.set(root, entries);
+  }
+  // Bound both resident accounts and simultaneous reads during a cold burst.
+  while (!entries.has(key) && entries.size >= MAX_CACHED_ACCOUNTS) {
+    const [oldestKey, oldest] = entries.entries().next().value;
+    await oldest.hashes;
+    if (entries.get(oldestKey) === oldest) entries.delete(oldestKey);
+  }
+  let entry = entries.get(key);
+  if (!entry || nowMs >= entry.expiresAt) {
+    const loading = { expiresAt: Infinity };
+    loading.hashes = root.get(key, { type: "json" }).then(raw => {
+      loading.expiresAt = nowMs + ALLOWLIST_TTL_MS;
+      return new Set(Object.values(sanitizeCoverMap(raw?.covers)));
+    }).catch(() => {
+      // Deny on storage errors and let the next request retry immediately.
+      if (entries.get(key) === loading) entries.delete(key);
+      return new Set();
+    });
+    entries.set(key, loading);
+    entry = loading;
+  }
+  return (await entry.hashes).has(hash);
+}
+
 export async function mergeMemberCovers(store, account, updates) {
   const root = resolveStore(store);
   const cleanUpdates = sanitizeCoverMap(updates);
@@ -50,7 +85,9 @@ export async function mergeMemberCovers(store, account, updates) {
     }
   }
   if (changed) {
-    await root.set(coversKey(account), JSON.stringify({ covers: existing }), { cacheControl: "private, no-store" });
+    const key = coversKey(account);
+    await root.set(key, JSON.stringify({ covers: existing }), { cacheControl: "private, no-store" });
+    allowedCoversByStore.get(root)?.delete(key);
   }
   return existing;
 }
@@ -113,6 +150,14 @@ export function savePartial(store, account, profile, nowMs) {
   return saveRevision(store, snapshotPrefix(account) + "partial/", profile, nowMs);
 }
 
+export function compactOverview(full) {
+  if (full.games.length <= 6) return full;
+  const {games} = makeLibrary(full.games);
+  const recent = games.filter(game => game.lastPlayed || game.playtimeSec > 0).slice(0, 5);
+  const most = games.reduce((best, game) => game.playtimeSec > (best?.playtimeSec || 0) ? game : best, null);
+  return {...full, games: most && !recent.includes(most) ? [...recent, most] : recent, complete: false};
+}
+
 export function accountStore(store, account) {
   const root = resolveStore(store);
   snapshotPrefix(account);
@@ -125,10 +170,12 @@ export function accountStore(store, account) {
       }
       if (key === "view/saves.json") return {saves: []};
       const title = /^view\/game\/([A-Za-z0-9_-]{4,32})\.json$/.exec(key);
-      if (!title && key !== "view/games.json" && key !== "view/summary.json") return null;
+      const overview = key === "view/overview.json" || key === "view/home.json";
+      if (!title && !overview && key !== "view/games.json" && key !== "view/summary.json") return null;
       snapshot ??= latestProfile(root, account);
       coversPromise ??= readMemberCovers(root, account);
-      const [profile, covers] = await Promise.all([snapshot, coversPromise]);
+      const [profile, covers, identity] = await Promise.all([snapshot, coversPromise,
+        overview || key === "view/summary.json" ? readIdentity(root, account.loginId) : null]);
       if (title) {
         const game = profile?.games.find(g => g.titleId === title[1]);
         return game ? projectGame(game, covers) : null;
@@ -137,12 +184,15 @@ export function accountStore(store, account) {
       const base = {schema: "ps5stats.view/1", generatedAt: profile?.capturedAt || null};
       if (key === "view/games.json") return {...base, games: entries};
       const lib = makeLibrary(entries);
-      const identity = await readIdentity(root, account.loginId);
-      return {
+      const summary = {
         ...base, lastSyncAt: base.generatedAt, lastMetaSyncAt: base.generatedAt,
         users: [{name: identity.displayName || profile?.profileName || account.username}],
         totals: {games: lib.games.length, playtimeSec: lib.playtimeSec, trophies: lib.totals},
       };
+      if (!overview) return summary;
+      const revision = createHash("sha256").update(JSON.stringify([base.generatedAt, identity, entries, summary.users])).digest("hex");
+      const full = {accountId: account.id, identity, summary, games: entries, complete: true, revision};
+      return key === "view/home.json" ? compactOverview(full) : full;
     }
   };
 }

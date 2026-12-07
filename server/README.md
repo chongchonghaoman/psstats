@@ -11,7 +11,7 @@ EdgeOne Makers (Node 20) cloud functions + vanilla JS mobile-first PWA for `ps.m
 - `dev/sample-view/` — Fake `view/*.json` fixtures for `?demo=1` UI review (not used at runtime)
 - `test/` — `node:test` unit & integration suites
 
-> Deployment note: Use the linked staging directory for `ps-metrolabs`. Include the runtime sources, `edgeone.json`, and `tools/build_public.mjs`. The public build copies only the PWA assets into `public/`. Run `node server/tools/prepare_trophy_schedule.mjs <staging-directory>` before deploying a freshly staged checkout. It sets a random callback ticket exclusively in the staged configuration.
+> Deployment note: Use the linked staging directory for `ps-metrolabs`. Include the runtime sources, `edgeone.json`, and `tools/build_public.mjs`. Install the staged build dependencies with `npm ci --include=dev`. Before uploading, run `node server/tools/prepare_trophy_schedule.mjs <staging-directory>` from the repository root. It builds the public PWA, scopes the immutable cache rule to its fingerprint, and writes a random callback ticket to the staged configuration.
 
 The PWA opens in English. Players choose a language on the sign-in screen or under Settings. The selection stays in that browser. Arabic and Persian use a right-to-left layout. The interface strings live in `locales/<language>.json`. The standalone sync companion accepts the same language codes with `--lang`.
 
@@ -63,7 +63,7 @@ For Google sign-in, add `https://ps.metrolabs.mobi` to the web client's Authoriz
 - `GET /api/view/trophy-reference/<NPWR>` returns the publisher's trophy names, zero-based PSN IDs, groups, grades and artwork. This read-only reference also serves games outside the player's library.
 - `GET /api/view/game/<titleId>` → `view/game/<titleId>.json` (`Cache-Control: private, no-store`)
 - `GET /api/view/saves` → `view/saves.json` (`Cache-Control: private, no-store`)
-- `GET /api/view/img/<sha256>` serves an image on the signed-in account's allowlist with `Cache-Control: private, no-store`.
+- `GET /api/view/img/<sha256>` serves a content-addressed image on the signed-in account's allowlist with private immutable browser caching and `Vary: Cookie`. Lists request `?thumb=v1` for a preview of a synced PNG. Game details use the original. The UI fetches private images with credentials and displays revocable object URLs so that switching accounts cannot reuse decoded pixels at an API URL. Friend images check the sharing policy on every request.
 
 ### Friends
 
@@ -114,16 +114,16 @@ The display name in the UI takes precedence over the imported profile name, with
 
 ## Testing & Local Demo
 
-Run each test file with Node 20+:
+From the `server/` directory, run each test file with Node 20+:
 
 ```powershell
-node --test D:\ps5stats\server\test\upload.test.mjs
-node --test D:\ps5stats\server\test\objects.test.mjs
-node --test D:\ps5stats\server\test\ingest.test.mjs
-node --test D:\ps5stats\server\test\auth_and_view.test.mjs
-node --test D:\ps5stats\server\test\pwa.test.mjs
+node --test test/upload.test.mjs
+node --test test/objects.test.mjs
+node --test test/ingest.test.mjs
+node --test test/auth_and_view.test.mjs
+node --test test/pwa.test.mjs
 ```
 
 To preview the PWA UI locally without auth, serve `server/` over HTTP and open `?demo=1`.
 
-Local preview covers come from the PlayStation product pages for [Black Myth: Wukong](https://www.playstation.com/en-us/games/black-myth-wukong/), [ASTRO's PLAYROOM](https://www.playstation.com/en-us/games/astros-playroom/), and [Bloodborne](https://www.playstation.com/en-us/games/bloodborne/). The live panel loads cover art from the player's authenticated console sync.
+Local preview covers are publisher artwork for Black Myth: Wukong, ASTRO's PLAYROOM and Bloodborne (credited as plain text; the app links to no publisher site). The live panel loads cover art from the player's authenticated console sync.

@@ -1,86 +1,94 @@
-const CACHE_NAME = "ps5stats-shell-gsap-3";
-const SHELL_ASSETS = [
-  "./",
-  "./index.html",
-  "./appearance.js?v=psapp-5",
-  "./about.html",
-  "./privacy.html",
-  "./terms.html",
-  "./public-info.css?v=psapp-5",
-  "./app.js?v=gsap-3",
-  "./profile-editor.js?v=gsap-2",
-  "./profile-editor.css?v=profile-1",
-  "./profile-avatar.js?v=profile-1",
-  "./ps-app.css?v=psapp-6",
-  "./ps-discover.js?v=gsap-2",
-  "./ps-discover.css?v=psapp-5",
-  ...["symbols.svg","platinum.svg","gold.svg","silver.svg","bronze.svg","ps5.png","plus.png","store-wordmark.png","news-1.webp","news-2.webp"]
-    .map(file => "./icons/psapp/" + file),
-  ...["astro","ratchet","bond","split","detroit"].flatMap(game => ["", "-wide"].map(suffix => "./icons/games/" + game + suffix + ".webp")),
-  ...["recent.webp","trophies.webp","psapp.webp","dark.webp"].map(file => "./branding/showcase/" + file),
-  "./app.css?v=psapp-6",
-  "./member-ui.js?v=gsap-2",
-  "./friends-ui.js?v=gsap-2",
-  "./friends.css?v=psapp-5",
-  "./pair-scanner.js?v=psapp-5",
-  "./console.html",
-  "./console.css?v=psapp-5",
-  "./console-display.js?v=gsap-2",
-  "./vendor/qrcode.js",
-  "./vendor/gsap/gsap.min.js",
-  "./vendor/gsap/ScrollTrigger.min.js",
-  "./vendor/gsap/DrawSVGPlugin.min.js",
-  "./activity-ui.js?v=gsap-2",
-  "./member.css?v=gsap-1",
-  "./activity.css?v=psapp-5",
-  "./icons.js?v=psapp-5",
-  "./i18n.js?v=gsap-1",
-  ...["en","es","pt-BR","zh-CN","ru","ar","tr","id","fr","de","it","fa"].map(code => "./locales/" + code + ".json?v=gsap-1"),
-  "./library.js",
-  "./manifest.webmanifest",
-  "./icons/icon-32.png?v=blue-logo-1",
-  "./icons/icon-180.png?v=blue-logo-1",
-  "./icons/icon-192.png?v=blue-logo-1",
-  "./icons/icon-512.png?v=blue-logo-1"
-];
+// The public build injects the release fingerprint and its static entry dependencies.
+const ASSET_ROOT = "/assets/__RELEASE__/";
+const CACHE_NAME = "ps5stats-shell-" + ASSET_ROOT.split("/")[2];
+const SHELL_ASSETS = /* build:entry-assets */ [];
+const documents = new Set(["/", "/index.html", "/about.html", "/terms.html", "/privacy.html", "/console.html"]);
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL_ASSETS.map(asset => new Request(asset, {cache: "reload"}))))
-      .then(() => self.skipWaiting())
-  );
+function publicResponse(response) {
+  return response.status === 200 && !response.redirected &&
+    !/private|no-store/i.test(response.headers.get("Cache-Control") || "") &&
+    !/cookie|authorization|\*/i.test(response.headers.get("Vary") || "");
+}
+
+function publicPage(path) {
+  // Cache the neutral public document even when a signed-in member installs.
+  return fetch(path === "/" ? "/shell.html" : path, {credentials: "omit", cache: "no-cache"});
+}
+
+async function matchesRelease(response) {
+  return publicResponse(response) && response.headers.get("Content-Type")?.includes("text/html") &&
+    (await response.clone().text()).includes(ASSET_ROOT);
+}
+
+self.addEventListener("install", event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const html = await publicPage("/");
+    if (!await matchesRelease(html)) throw Error("Shell and worker are from different builds");
+    // Reuse the immutable files already fetched by this page.
+    await cache.addAll(SHELL_ASSETS.map(path => new Request(path, {cache: "force-cache"})));
+    await cache.put("/", html);
+    await self.skipWaiting();
+  })());
 });
 
-self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k.startsWith("ps5stats-shell-") && k !== CACHE_NAME).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
-  );
+self.addEventListener("activate", event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await self.clients.claim();
+    // A claimed tab may still be running the previous document until it resumes.
+    const previous = keys.filter(key => key.startsWith("ps5stats-shell-") && key !== CACHE_NAME);
+    await Promise.all(previous.slice(0, -1).map(key => caches.delete(key)));
+  })());
 });
 
-self.addEventListener("fetch", (event) => {
-  const req = event.request;
-  if (req.method !== "GET") return;
-
-  const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/dev/") || url.pathname.startsWith("/downloads/")) return;
-
-  if (req.mode === "navigate") {
-    event.respondWith(
-      fetch(req, {cache: "no-cache"}).catch(() => caches.match(req).then((cached) => cached || caches.match("./index.html")))
-    );
+// Adopt assets the first (uncontrolled) page used. A cache miss must not start a download.
+self.addEventListener("message", event => {
+  if (event.data?.type === "get-shell-release") {
+    event.source?.postMessage({type: "shell-release", root: ASSET_ROOT});
     return;
   }
+  if (event.data?.type !== "remember-loaded" || !Array.isArray(event.data.urls)) return;
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    for (const value of event.data.urls.slice(0, 64)) {
+      const url = new URL(value, self.location.origin);
+      if (url.origin !== self.location.origin || !url.pathname.startsWith(ASSET_ROOT) || await cache.match(url)) continue;
+      const response = await fetch(url, {cache: "only-if-cached", mode: "same-origin"}).catch(() => null);
+      if (response && publicResponse(response)) await cache.put(url, response);
+    }
+  })());
+});
 
-  event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) {
-        return cached;
-      }
-      return fetch(req);
-    })
-  );
+self.addEventListener("fetch", event => {
+  const req = event.request, url = new URL(req.url);
+  if (req.method !== "GET" || url.origin !== self.location.origin || req.cache === "no-store" ||
+      req.headers.has("authorization") || req.headers.has("range")) return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/downloads/") || url.pathname.startsWith("/dev/")) return;
+
+  if (req.mode === "navigate") {
+    if (url.search || !documents.has(url.pathname)) return;
+    const path = url.pathname === "/index.html" ? "/" : url.pathname;
+    const fresh = publicPage(path);
+    event.waitUntil(fresh.then(async response => {
+      const copy = response.clone();
+      if (await matchesRelease(copy)) await (await caches.open(CACHE_NAME)).put(path, copy);
+    }).catch(() => {}));
+    event.respondWith(caches.match(path, {cacheName: CACHE_NAME}).then(cached => cached || fresh));
+    return;
+  }
+  if (!url.pathname.startsWith(ASSET_ROOT)) {
+    const previous = /^\/assets\/([0-9a-f]{16})\//.exec(url.pathname);
+    if (previous) event.respondWith(caches.match(req, {cacheName: "ps5stats-shell-" + previous[1]})
+      .then(cached => cached || fetch(req)));
+    return;
+  }
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(req);
+    if (cached) return cached;
+    const response = await fetch(req);
+    if (publicResponse(response)) event.waitUntil(cache.put(req, response.clone()).catch(() => {}));
+    return response;
+  })());
 });

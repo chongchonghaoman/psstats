@@ -9,7 +9,8 @@ HOST_CC="${HOST_CC:-cc}"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-python3 "$TV_DIR/tools/gen_assets.py" "$REPO_DIR" "0.2.0" "$TMP_DIR/tv_assets.h"
+version=$(awk '/^#define PSSTATS_TV_VERSION / {gsub(/"/,"",$3); print $3}' "$TV_DIR/src/tv_app.h")
+python3 "$TV_DIR/tools/gen_assets.py" "$REPO_DIR" "$version" "$TMP_DIR/tv_assets.h"
 python3 "$REPO_DIR/tools/gen_trust_anchors.py" "$REPO_DIR/survey/certs" "$REPO_DIR/payload/src/trust_anchors.h"
 
 BEARSSL_SRCS="$(find "$REPO_DIR/survey/external/bearssl/src" -name '*.c' | sort)"
@@ -29,7 +30,22 @@ for s in $BEARSSL_SRCS; do
     BEARSSL_OBJS="$BEARSSL_OBJS $TMP_DIR/obj/$b"
 done
 
+# Advance only the mock process's monotonic clock past the old 30-minute limit.
+cat > "$TMP_DIR/clock.c" <<'C'
+#include <stdlib.h>
+#include <time.h>
+#include <unistd.h>
+int __real_clock_gettime(clockid_t id, struct timespec *ts);
+int __wrap_clock_gettime(clockid_t id, struct timespec *ts) {
+    int rc = __real_clock_gettime(id, ts);
+    const char *marker = getenv("PS5STATS_TEST_CLOCK_MARKER");
+    if (rc == 0 && id == CLOCK_MONOTONIC && marker && access(marker, F_OK) == 0)
+        ts->tv_sec += 31 * 60;
+    return rc;
+}
+C
 "$HOST_CC" -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -O2 -DHOST_TEST -DSYNC_INTERVAL_SEC=2 -pthread \
+    "$TMP_DIR/clock.c" -Wl,--wrap=clock_gettime \
     -I"$TV_DIR/src" -I"$TMP_DIR" -I"$REPO_DIR/payload/src" \
     -I"$REPO_DIR/survey/external/bearssl/inc" -I"$REPO_DIR/survey/external/sqlite" -I"$REPO_DIR/companion/vendor/cjson" \
     "$TV_DIR/src/main.c" \
@@ -154,11 +170,9 @@ trap 'kill "$MOCK_PID" 2>/dev/null || true; rm -rf "$TMP_DIR"' EXIT
 
 sleep 0.3
 
-PS5STATS_ROOT="$ROOT_DIR" \
-PS5STATS_HTTP_PORT="$HTTP_PORT" \
-PS5STATS_PLAYER_TEST_PORT="$MOCK_PORT" \
-PS5STATS_HTTP_TIMEOUT=20 \
-PS5STATS_NO_BROWSER=1 \
+export PS5STATS_ROOT="$ROOT_DIR" PS5STATS_HTTP_PORT="$HTTP_PORT"
+export PS5STATS_PLAYER_TEST_PORT="$MOCK_PORT" PS5STATS_NO_BROWSER=1
+export PS5STATS_TEST_CLOCK_MARKER="$ROOT_DIR/advance-clock"
 "$TMP_DIR/tv-host" > "$TMP_DIR/tv.log" 2>&1 &
 TV_PID=$!
 trap 'kill "$TV_PID" "$MOCK_PID" 2>/dev/null || true; rm -rf "$TMP_DIR"' EXIT
@@ -190,7 +204,7 @@ js = urllib.request.urlopen(f"{base}/app.js", timeout=2).read().decode("utf-8")
 assert 'startDisplay' in js and 'makeLibrary' in js
 
 state = json.loads(urllib.request.urlopen(f"{base}/api/state", timeout=2).read().decode("utf-8"))
-assert state["version"] == "0.2.0"
+assert state["version"] == "0.3.0"
 prof = state["profile"]
 assert prof["schema"] == "ps5stats.profile/1"
 assert prof["profileName"] == "JimTest"
@@ -239,6 +253,7 @@ def current_capture():
         return json.load(response)["profile"]["capturedAt"]
 
 wait_for(lambda: current_capture() != synced["capturedAt"])
+(root / "advance-clock").touch()
 original_time = next(g["playtimeSec"] for g in synced["games"] if g["titleId"] == "PPSA21567")
 with sqlite3.connect(root / "system_data/priv/mms/app.db") as db:
     db.execute("UPDATE tbl_iconinfo_0513995993 SET playedTimeOnConsole = ? WHERE titleId = ?",
@@ -247,9 +262,42 @@ uploads = synced_file.with_suffix(".uploads")
 wait_for(lambda: str(original_time + 60) in uploads.read_text().splitlines())
 assert uploads.read_text().splitlines() == [str(original_time), str(original_time + 60)]
 
+# An account switch must not upload the new player's snapshot with the old token.
+home_dir = root / "user/home"
+user_dir = home_dir / "1ea2f4d9"
+other_dir = home_dir / "1ea2f4da"
+user_dir.rename(other_dir)
+with sqlite3.connect(root / "system_data/priv/mms/app.db") as db:
+    db.execute("ALTER TABLE tbl_iconinfo_0513995993 RENAME TO tbl_iconinfo_0513995994")
+    db.execute("UPDATE tbl_iconinfo_0513995994 SET playedTimeOnConsole = 17")
+prior_capture = current_capture()
+wait_for(lambda: current_capture() != prior_capture)
+assert uploads.read_text().splitlines() == [str(original_time), str(original_time + 60)]
+other_dir.rename(user_dir)
+with sqlite3.connect(root / "system_data/priv/mms/app.db") as db:
+    db.execute("ALTER TABLE tbl_iconinfo_0513995994 RENAME TO tbl_iconinfo_0513995993")
+
 # Verify tile files
 tile_dir = root / "user/app/PSST00001/sce_sys"
 assert hashlib.sha256((tile_dir / "icon0.png").read_bytes()).hexdigest() == hashlib.sha256(icon_512.read_bytes()).hexdigest()
+
+assert json.load(urllib.request.urlopen(f"{base}/quit", timeout=2))["ok"]
+PY
+
+wait "$TV_PID"
+"$TMP_DIR/tv-host" >> "$TMP_DIR/tv.log" 2>&1 &
+TV_PID=$!
+python3 - "$HTTP_PORT" "$SYNC_CAPTURE" <<'PY'
+import json, pathlib, sys, time, urllib.request
+base = "http://127.0.0.1:" + sys.argv[1]
+uploads = pathlib.Path(sys.argv[2]).with_suffix(".uploads")
+for _ in range(100):
+    if len(uploads.read_text().splitlines()) >= 3:
+        break
+    time.sleep(0.1)
+assert len(uploads.read_text().splitlines()) == 3, "saved pairing did not sync at startup"
+health = json.load(urllib.request.urlopen(f"{base}/health", timeout=2))
+assert health["linked"] and health["version"] == "0.3.0" and health["browser_rc"] == -1
 
 # Unlink
 req_u = urllib.request.Request(f"{base}/api/pair/unlink", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")

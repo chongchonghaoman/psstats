@@ -1,4 +1,5 @@
 /* Logged-out GSAP Landing Showcase + Auth Card */
+/* first-screen:start */
 .lp-root { min-height:100svh; color:var(--ink); }
 .lp-root.is-compact .lp-wrap { min-height:100svh; display:grid; place-items:center; padding-block:max(26px,env(safe-area-inset-top)) max(26px,env(safe-area-inset-bottom)); }
 .lp-nav { position:sticky; top:0; z-index:40; background:var(--bar); backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); border-bottom:1px solid var(--soft-line); }
@@ -29,6 +30,7 @@
 .lp-p-left { width:184px; position:absolute; inset-inline-start:3%; top:50px; transform:rotate(-6deg); opacity:.95; }
 .lp-p-right { width:184px; position:absolute; inset-inline-end:3%; top:56px; transform:rotate(6deg); opacity:.95; }
 .lp-p-center { width:218px; position:relative; z-index:3; }
+/* first-screen:end */
 
 .lp-sec { padding:72px 0; border-bottom:1px solid var(--soft-line); }
 .lp-sec-k { font:700 12px/1.2 ui-monospace,monospace; letter-spacing:.08em; color:var(--blue); margin-bottom:10px; }
@@ -71,6 +73,7 @@
 .lp-bento strong { display:block; font-size:14px; margin-bottom:4px; }
 .lp-bento span { display:block; font-size:13px; color:var(--dim); line-height:1.55; }
 
+/* first-screen:start */
 .lp-auth-band { padding:72px 0 88px; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,420px); gap:48px; align-items:center; }
 .lp-auth-band.is-only { padding:0; grid-template-columns:minmax(0,420px); justify-content:center; }
 .lp-auth-links-row { margin-top:22px; }
@@ -128,6 +131,7 @@
 .public-links { display:flex; flex-wrap:wrap; gap:8px 16px; margin-top:18px; font-size:13px; color:var(--dim); }.public-links a { color:var(--dim); text-decoration:underline; text-underline-offset:3px; }
 .member-status:empty { display:none; }.member-status:not(:empty),.device-state { font-size:14px; color:var(--blue); }
 .member-status[data-kind=error] { color:var(--error); }
+/* first-screen:end */
 .connection-page { max-width:700px; }.identity-line { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; padding:0 0 20px; overflow-wrap:anywhere; }
 .identity-line span,.connection-section p { color:var(--dim); font-size:14px; }.identity-line code { user-select:all; }
 .connection-section { padding:22px 0; border-top:1px solid var(--line); }

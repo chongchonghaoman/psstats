@@ -1,6 +1,22 @@
 import {t, locale, languagePicker, appearancePicker, stamp} from "./i18n.js?v=gsap-1";
 import {startPairScanner} from "./pair-scanner.js?v=psapp-5";
-import {icon} from "./icons.js?v=psapp-5";
+import {icon} from "./icons.js?v=social-1";
+
+// These vendor files are classic UMD scripts and require a non-module global.
+const motionScripts = new Map();
+function loadMotionScript(name) {
+  if (!motionScripts.has(name)) {
+    const loading = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = new URL("./vendor/gsap/" + name + ".min.js", import.meta.url);
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.append(script);
+    }).catch(error => { motionScripts.delete(name); throw error; });
+    motionScripts.set(name, loading);
+  }
+  return motionScripts.get(name);
+}
 
 const REPO_URL = "https://github.com/chongchonghaoman/psstats";
 const GITHUB_SVG = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>';
@@ -231,21 +247,19 @@ function showcaseMarkup(pendingCode) {
   </section>`;
 }
 
-export function mountAuth(container, {mode="login", pendingCode="", authUnavailable=false, onAuthenticated}) {
-  activeAuthCleanup?.();
-  activeAuthCleanup = null;
+export function authMarkup({mode="login", pendingCode="", authUnavailable=false, theme} = {}) {
   const register = mode === "register";
   const tail = pendingCode ? "/"+encodeURIComponent(pendingCode) : "";
   const target = page => "#/"+page+tail;
   const compact = Boolean(pendingCode);
   const authHeadingTag = compact ? "h1" : "h2";
 
-  container.innerHTML = `<div class="lp-root${compact ? " is-compact" : ""}">
+  return `<div class="lp-root${compact ? " is-compact" : ""}">
     ${compact ? "" : `<header class="lp-nav">
       <div class="lp-nav-in">
         <a class="lp-brand" href="#top"><img src="./icons/icon-192.png?v=blue-logo-1" width="34" height="34" alt=""><span>${t("ui.title")}</span></a>
         <div class="lp-nav-tools">
-          <div class="auth-preferences lp-nav-prefs">${appearancePicker(true)}${languagePicker()}</div>
+          <div class="auth-preferences lp-nav-prefs">${appearancePicker(true, theme)}${languagePicker()}</div>
           <a class="github-link-pill lp-nav-gh" href="${REPO_URL}" target="_blank" rel="noopener noreferrer">${GITHUB_SVG}<span>${msg("github")}</span><span aria-hidden="true">↗</span></a>
           <button type="button" class="lp-nav-cta" data-jump-auth>${msg("nav_auth")}</button>
         </div>
@@ -269,15 +283,15 @@ export function mountAuth(container, {mode="login", pendingCode="", authUnavaila
               <img class="member-logo" src="./icons/icon-192.png?v=blue-logo-1" width="44" height="44" alt="">
               <span class="member-product">${t("ui.title")}</span>
             </div>
-            <div class="auth-preferences">${appearancePicker(true)}${languagePicker()}</div>
+            <div class="auth-preferences">${appearancePicker(true, theme)}${languagePicker()}</div>
           </div>
           <${authHeadingTag} id="auth-title">${register?msg("register_title"):msg("login_title")}</${authHeadingTag}>
-          ${authUnavailable ? `<p class="member-intro" role="status">${msg("auth_unavailable")} <button type="button" class="member-text-button" data-action="retry">${t("ui.retry")}</button></p>` : ""}
+          <p class="member-intro" data-auth-unavailable role="status" ${authUnavailable ? "" : "hidden"}>${msg("auth_unavailable")} <button type="button" class="member-text-button" data-action="retry">${t("ui.retry")}</button></p>
           ${pendingCode ? `<p class='member-intro'>${msg("pending_intro")}</p>` : ""}
           ${!register ? `<section class="google-auth" data-google hidden><div data-google-button></div>
             <p role="status" aria-live="polite"></p><button type="button" class="member-text-button" data-google-retry hidden>${msg("google_retry")}</button>
             <div class="auth-divider">${msg("or")}</div></section>` : ""}
-          <form class="member-form" novalidate>
+          <form class="member-form" method="post" novalidate>
           <label>${register ? msg("username") : msg("identity")}<input name="identity" dir="auto" maxlength="64" autocomplete="username" required></label>
           <label>${msg("password")}<input name="password" id="passInput" type="password" autocomplete="${register?"new-password":"current-password"}" ${register?`minlength="8" maxlength="256" placeholder="${msg("password_hint")}"`:""} required></label>
           <p class="member-status" role="alert" aria-live="polite"></p><button type="submit" class="member-primary">${register?msg("register_submit"):msg("login_submit")}</button>
@@ -294,6 +308,15 @@ export function mountAuth(container, {mode="login", pendingCode="", authUnavaila
       </section>
     </main>
   </div>`;
+}
+
+export function mountAuth(container, {mode="login", pendingCode="", authUnavailable=false, onAuthenticated}) {
+  activeAuthCleanup?.();
+  activeAuthCleanup = null;
+  const register = mode === "register", compact = Boolean(pendingCode);
+  const hydrate = container.hasAttribute("data-prerendered") && !register && !compact && !authUnavailable && locale() === "en";
+  container.removeAttribute("data-prerendered");
+  if (!hydrate) container.innerHTML = authMarkup({mode, pendingCode, authUnavailable});
 
   // Sync top navbar language & appearance selects with the form card controls (since both exist on desktop)
   const navSelects = container.querySelectorAll(".lp-nav [data-language]");
@@ -303,6 +326,7 @@ export function mountAuth(container, {mode="login", pendingCode="", authUnavaila
   const cardApp = container.querySelector(".member-card [data-appearance]");
 
   const form = container.querySelector("form"), display = form.querySelector("[role=alert]");
+  form.onsubmit = null;
   const submit = form.querySelector("[type=submit]");
   const pickers = [...navSelects, ...cardSelects];
   function busy(value) {
@@ -356,9 +380,13 @@ export function mountAuth(container, {mode="login", pendingCode="", authUnavaila
   });
 
   // Landing interactions + GSAP choreography (when showcase is active)
+  if (form.hasAttribute("data-submit-pending")) {
+    form.removeAttribute("data-submit-pending");
+    submit.click();
+  }
   const controller = new AbortController();
   const { signal } = controller;
-  const gsap = window.gsap;
+  let gsap = window.gsap;
   let gsapCtx = null, gsapMm = null;
 
   if (!compact) {
@@ -444,14 +472,17 @@ export function mountAuth(container, {mode="login", pendingCode="", authUnavaila
       container.querySelector("#sec-sync")?.scrollIntoView({ behavior: reduced.matches ? "instant" : "smooth", block: "start" });
     }, { signal });
 
-    if (gsap) {
-      if (window.ScrollTrigger) gsap.registerPlugin(window.ScrollTrigger);
-      if (window.DrawSVGPlugin) gsap.registerPlugin(window.DrawSVGPlugin);
+    async function startShowcaseMotion() {
+      if (signal.aborted || reduced.matches) return;
+      await loadMotionScript("gsap");
+      if (signal.aborted || reduced.matches) return;
+      await Promise.all([loadMotionScript("ScrollTrigger"), loadMotionScript("DrawSVGPlugin")]);
+      if (signal.aborted || !form.isConnected) return;
+      gsap = window.gsap;
+      gsap.registerPlugin(window.ScrollTrigger, window.DrawSVGPlugin);
       gsapMm = gsap.matchMedia();
       gsapMm.add("(prefers-reduced-motion: no-preference)", () => {
         gsapCtx = gsap.context(() => {
-          gsap.from(".lp-anim", { y: 24, opacity: 0, duration: 0.78, stagger: 0.08, ease: "power3.out" });
-          gsap.from(".lp-hero-stage .lp-phone", { y: 40, opacity: 0, duration: 0.88, stagger: 0.12, ease: "power3.out", delay: 0.08 });
           if (window.ScrollTrigger) {
             container.querySelectorAll(".lp-hero-stage .lp-phone").forEach(el => {
               const depth = Number(el.dataset.depth || -24);
@@ -475,6 +506,8 @@ export function mountAuth(container, {mode="login", pendingCode="", authUnavaila
         }, container);
       });
     }
+    // Let the visible hero paint before fetching its optional scroll effects.
+    requestAnimationFrame(() => requestAnimationFrame(() => startShowcaseMotion().catch(() => {})));
   }
 
   activeAuthCleanup = () => {

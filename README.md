@@ -21,7 +21,7 @@
 
 <p>
   <a href="https://ps.metrolabs.mobi"><img src="https://img.shields.io/badge/PWA-ps.metrolabs.mobi-0A84FF?style=flat-square" alt="Live PWA"></a>
-  <img src="https://img.shields.io/badge/PS5_ELF-v0.2.0-1C2430?style=flat-square" alt="PS5 ELF v0.2.0">
+  <img src="https://img.shields.io/badge/PS5_ELF-v0.3.0-1C2430?style=flat-square" alt="PS5 ELF v0.3.0">
   <img src="https://img.shields.io/badge/Themes-Light_%C2%B7_Dark_%C2%B7_PS_App-334155?style=flat-square" alt="3 Themes">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License"></a>
 </p>
@@ -73,7 +73,7 @@
 ### 1. 三种连接方式
 
 1. **PS5 电视端扫码配对（推荐）**
-   - 在 PS5 上运行内置的 `psstats-connect.elf`（可在网页「连接与导入」页面或仓库 `out/` 获取）。
+   - 在 PS5 上运行内置的 `psstats-connect.elf`（可在网页「连接与导入」页面或仓库 `server/downloads/` 获取）。
    - 电视屏幕展示 `https://ps.metrolabs.mobi/#/connect/<CODE>` 二维码与 8 位短码（有效期 `10` 分钟）。
    - 手机登录后扫码或输入短码并点击「确认连接这台 PS5」，主机随即将游戏时长、奖杯记录与缺失封面同步至你的账号。
 
@@ -101,9 +101,16 @@ flowchart LR
 
 ### 3. 软破重启、入口位置与自启
 
-- **桌面入口与局域网直连**：`psstats-connect.elf` 会在 PS5 首页左上角切换过去的 **「媒体」栏** 注册 `PSStats` 入口，网页服务默认监听 `7788` 端口（被占时顺延至 `7789` / `7790`，单次运行约 `30` 分钟超时退出）。若未自动弹出浏览器或离线主机「媒体」栏未显示图标，只要 ELF 仍在运行，同局域网浏览器访问 `http://<PS5局域网IP>:7788/` 即可直接看到统计与配对二维码。
-- **关机重启后免重复扫码**：首次绑定后，设备令牌按 PS5 用户账号持久写入内置硬盘 `/data/ps5stats/device_<uid>.json`。软破主机关机重启后失效的只是内存中的后台进程；重新触发 Y2JB、BD-JB 或 Lua 越狱并再次加载 `psstats-connect.elf` 时，它会自动读取该令牌恢复绑定并同步，**无需重新扫码**（仅在网页端手动解绑后需重新配对）。
-- **配合 Autoloader 自启**：将 `psstats-connect.elf` 放入 Payload Manager / Y2JB Autoloader 的 `autoload` 目录并写入 `autoload.txt`，每次开机运行越狱后即可自动随其它插件一并加载同步。
+- 媒体栏的 `PSStats` 图标打开本机页面。插件不设运行时限，关闭页面后仍会检查更新。同一局域网也可访问 `http://<PS5局域网IP>:7788/health` 查看版本、PID 和绑定状态。端口占用时用启动通知中的端口（7789 或 7790）。访问 `/quit` 可停止插件。
+- 升级时用连接页的 v0.3.0 替换旧 `psstats-connect.elf`，加载一次即可。请保留 `/data/ps5stats/device_<uid>.json`。同一 PS5 用户已绑定时会直接同步，首次使用的用户才需打开配对页扫码。
+
+**越狱后自动加载**（选一种，避免重复加载）：
+
+1. 使用 Y2JB 文件列表时，把 ELF 放在内置硬盘的 `/data/ps5_autoloader/`。在同目录的 `autoload.txt` 保留原有条目，另起一行写 `psstats-connect.elf`，大小写须一致。如已使用 USB 根目录的 `ps5_autoloader/` 或当前应用专用的 `ps5_autoloader_<TITLE_ID>/`，请更新实际生效的那一份。[Y2JB 配置说明](https://github.com/itsPLK/ps5-y2jb-autoloader#how-to-use)
+2. 使用 Payload Manager 的用户可从 USB 导入新 ELF，将它加入 **Autoload** 列表并保存。下次越狱流程启动 Manager 时会加载列表。已有这种设置时，直接更新列表对应的 ELF；新增 Y2JB 文本配置会改变 Manager 的默认启动方式。[Payload Manager 说明](https://github.com/itsPLK/ps5-payload-manager#autoload)
+
+elfldr 将插件作为独立进程加载。只要进程存活，玩游戏和回主页后都会按约 15 分钟的周期读取主机已写入的时长和奖杯。部分记录可能要等游戏退出才更新。尚未在实机验证不同固件的游戏切换和待机恢复；若系统结束进程，回主页本身不会拉起它，下次运行已配置的 Autoloader 才会再次启动。[elfldr 进程说明](https://github.com/ps5-payload-dev/elfldr)
+
 - **兼容防 ban / 防升级 DNS（`127.0.0.1` / `127.0.0.2`）**：**不会修改 PS5 系统 DNS 设置**，不会放行索尼或 PSN 任何域名，主机的防升级 / 防 ban 拦截配置保持完全有效；当系统 DNS 拒绝解析 `ps.metrolabs.mobi`（如 `dns_0x8041013d`）时，插件仅在自身进程内通过公共 DNS 与 HTTP-DNS 解析本站域名并校验 TLS 证书，同时兼容离线复位主机偏旧的系统时钟。
 
 ---
@@ -146,14 +153,16 @@ flowchart LR
 ```bash
 # 运行 server 单元与接口契约测试
 cd server
-npm ci
-npm test
+npm ci --include=dev
+node --test test/*.test.mjs
 
-# 仅复制 PWA 静态资源到待发布 public 目录（需在 staging 目录执行）
-node server/tools/build_public.mjs
+# 在 server 目录构建 PWA 资源，输出到 public/
+node tools/build_public.mjs
 ```
 
 也可访问 `?demo=1` 查看内置的本地示例数据，无需连接 PS5 主机即可预览所有页面与主题切换效果。
+
+部署步骤与构建依赖见[服务端说明](server/README.md)。
 
 </details>
 
@@ -166,11 +175,11 @@ node server/tools/build_public.mjs
 # 运行主机端单元测试
 make -C tv_app host-test
 
-# 交叉编译 PS5 ELF（输出 out/psstats-v0.2.0.elf 与 .sha256）
+# 交叉编译 PS5 ELF（输出 out/psstats-v0.3.0.elf 与 .sha256）
 make -C tv_app
 
 # 构建完成后校验产物
-sh tools/verify_v02_elf.sh
+(cd tv_app && sha256sum -c ../out/psstats-v0.3.0.elf.sha256)
 ```
 
 </details>

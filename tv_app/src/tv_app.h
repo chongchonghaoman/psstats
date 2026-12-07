@@ -7,9 +7,8 @@
 #include <stdint.h>
 #include <time.h>
 
-#define PSSTATS_TV_VERSION      "0.2.0"
+#define PSSTATS_TV_VERSION      "0.3.0"
 #define PSSTATS_TV_PORT         7788
-#define PSSTATS_TV_TIMEOUT_SEC  1800
 #define PSSTATS_TILE_ID         "PSST00001"
 #define PSSTATS_TV_DATA_DIR     "/data/ps5stats"
 #define PSSTATS_TV_LOG_PATH     "/data/ps5stats/psstats.log"

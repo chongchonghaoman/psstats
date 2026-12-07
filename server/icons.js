@@ -23,6 +23,10 @@ const paths = {
   exit: '<path d="M10 4H5v16h5m4-12 4 4-4 4m-6-4h10"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   plus: '<path fill="currentColor" stroke="none" d="m9 1.5 6.7.8-.6 6.1 6 .7-.7 6.4-6-.7-.7 6.3-6.6-.8.7-6.1-6-.7.7-6.5 6 .7Z"/><path d="m11.5 4 1.5 3-3-.3Zm5.1 7.2 1.8.2-.2 1.8-1.8-.2z" stroke="#ac7c06" stroke-width=".8"/>',
+  chat: '<path d="M4 5.5h16a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5h-8l-5 3.5V17.5H4A1.5 1.5 0 0 1 2.5 16V7A1.5 1.5 0 0 1 4 5.5Z"/>',
+  send: '<path d="M21 3 10.5 13.5M21 3l-6.5 18-4-7.5L3 9.5z"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.3 9.4a2.8 2.8 0 0 1 5.4.9c0 1.9-2.7 2.3-2.7 4M12 17.4v.2"/>',
+  discover: '<circle cx="12" cy="12" r="9"/><path d="m15.8 8.2-2 5.6-5.6 2 2-5.6z"/>',
   headset: '<path d="M4 14v-2a8 8 0 0 1 16 0v4a4 4 0 0 1-4 4h-2"/><rect x="3" y="11" width="4" height="6" rx="2"/><rect x="17" y="11" width="4" height="6" rx="2"/>',
   compose: '<path d="M11.5 7H5a2 2 0 0 0-2 2v10h11.5a2 2 0 0 0 2-2v-4"/><path d="m11 12 7.5-7.5a1.7 1.7 0 0 1 2.4 2.4L13.4 14.4 10 15z"/>',
   sliders: '<path d="M3 8h7m4 0h7M3 16h11m4 0h3"/><circle cx="12" cy="8" r="2"/><circle cx="16" cy="16" r="2"/>'

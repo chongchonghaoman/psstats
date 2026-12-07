@@ -520,7 +520,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
       ? (syncInfo.lastSyncAt ? new Date(syncInfo.lastSyncAt * 1000).toLocaleString(lang) : t("member.connected"))
       : (isZh() ? "未绑定" : t("member.not_connected")));
     addCard(isZh() ? "本地采集游戏" : t("games.gameCount"), number(library.games.length));
-    addCard(isZh() ? "本机地址 / 版本" : "PS5", "http://" + (sysInfo.ip || "127.0.0.1") + ":" + (sysInfo.port || 7788) + " · v" + (version || "0.2.0"));
+    addCard(isZh() ? "本机地址 / 版本" : "PS5", "http://" + (sysInfo.ip || "127.0.0.1") + ":" + (sysInfo.port || 7788) + (version ? " · v" + version : ""));
     box.append(grid);
 
     if (syncInfo.lastError) {

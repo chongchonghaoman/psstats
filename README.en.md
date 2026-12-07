@@ -21,7 +21,7 @@
 
 <p>
   <a href="https://ps.metrolabs.mobi"><img src="https://img.shields.io/badge/PWA-ps.metrolabs.mobi-0A84FF?style=flat-square" alt="Live PWA"></a>
-  <img src="https://img.shields.io/badge/PS5_ELF-v0.2.0-1C2430?style=flat-square" alt="PS5 ELF v0.2.0">
+  <img src="https://img.shields.io/badge/PS5_ELF-v0.3.0-1C2430?style=flat-square" alt="PS5 ELF v0.3.0">
   <img src="https://img.shields.io/badge/Themes-Light_%C2%B7_Dark_%C2%B7_PS_App-334155?style=flat-square" alt="3 Themes">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License"></a>
 </p>
@@ -73,7 +73,7 @@ From TV QR pairing and phone confirmation to outer-card trophy rows and live the
 ### 1. Three Ways to Connect
 
 1. **TV QR / Code Pairing (Recommended)**
-   - Launch `psstats-connect.elf` on your PS5 (downloadable from **Connect & Import** in the web app or found under `out/`).
+   - Launch `psstats-connect.elf` on your PS5 (downloadable from **Connect & Import** in the web app or found under `server/downloads/`).
    - Your TV displays a QR code and an 8-character pairing code (`10`-minute TTL) pointing to `https://ps.metrolabs.mobi/#/connect/<CODE>`.
    - Scan with your phone or enter the code under **Connect & Import**, confirm binding, and the console immediately pushes your game list, trophies, and missing covers.
 
@@ -100,9 +100,16 @@ flowchart LR
 
 ### 3. Reboots, Media Tab Entry & Autoload
 
-- **Where the shortcut appears & direct LAN URL**: `psstats-connect.elf` registers the `PSStats` tile under the PS5 **Media** tab (top-left switch on the home screen) and listens on port `7788` (falling back to `7789` / `7790` if busy, with a 30-minute run timeout). If the browser does not pop up automatically or the Media tab hides tiles on an offline console, open `http://<PS5_LAN_IP>:7788/` from any browser on the same network while the ELF is running.
-- **No re-scanning after a reboot**: Once paired, the per-user device token is persisted to internal storage at `/data/ps5stats/device_<uid>.json`. Rebooting a soft-jailbroken PS5 clears only active RAM processes; after re-running your jailbreak (such as Y2JB, BD-JB or Lua) and loading `psstats-connect.elf` again, it reads the saved token and resumes syncing automatically without re-scanning unless unlinked from the website.
-- **Skip manual ELF sending with an autoloader**: Place `psstats-connect.elf` inside your Payload Manager / Y2JB Autoloader `autoload` folder and add it to `autoload.txt` so it launches automatically every time you re-jailbreak.
+- The **PSStats** Media tile opens the local page. Closing that page leaves the background checks running with no session time limit. Open `http://<PS5_LAN_IP>:7788/health` on your LAN to see the version, PID and pairing status. If the port is busy, use the port in the startup notification (7789 or 7790). Open `/quit` to stop the client.
+- To upgrade, replace the old `psstats-connect.elf` with v0.3.0 from the connection page and load it once. Keep `/data/ps5stats/device_<uid>.json`. A paired PS5 user syncs on startup. New users can scan the QR code on the pairing page.
+
+**Choose one startup method for your existing jailbreak setup.**
+
+1. For a Y2JB file list, put the ELF in `/data/ps5_autoloader/` on internal storage. Keep any existing entries in `autoload.txt` in that directory and add `psstats-connect.elf` on its own line, matching case. If using the higher-priority `ps5_autoloader/` at the root of a USB drive or an app-specific `ps5_autoloader_<TITLE_ID>/`, update the active configuration there. [Y2JB configuration](https://github.com/itsPLK/ps5-y2jb-autoloader#how-to-use)
+2. In Payload Manager, import the new ELF from USB, add it to **Autoload** and save. When your jailbreak setup next starts Manager, it runs that list. If already configured, update the listed ELF. Adding a Y2JB text configuration changes how Manager starts by default. [Payload Manager guide](https://github.com/itsPLK/ps5-payload-manager#autoload)
+
+elfldr runs each payload in a separate process. While PSStats is running, it checks the console’s saved playtime and trophies about every 15 minutes during play and after returning home. Some records may update only after a game exits. Game switching and rest-mode recovery have yet to be verified on hardware across firmware versions. If the OS terminates PSStats, returning home alone will leave syncing stopped until the configured autoloader runs again. [elfldr process model](https://github.com/ps5-payload-dev/elfldr)
+
 - **Works with anti-ban / update-blocking DNS (`127.0.0.1` / `127.0.0.2`)**: **Never modifies PS5 system DNS settings** and never resolves Sony/PSN domains. When console DNS refuses or blocks resolution for `ps.metrolabs.mobi` (such as `dns_0x8041013d`), the payload resolves only `ps.metrolabs.mobi` in-process via public UDP DNS and HTTP-DNS while still verifying TLS certificates and guarding against uncalibrated console clocks.
 
 ---
@@ -145,14 +152,16 @@ Requires Node.js 20+:
 ```bash
 # Run server unit and contract tests
 cd server
-npm ci
-npm test
+npm ci --include=dev
+node --test test/*.test.mjs
 
 # Prepare clean PWA public assets for EdgeOne deployment
-node server/tools/build_public.mjs
+node tools/build_public.mjs
 ```
 
 Append `?demo=1` to any route to inspect all screens and theme switches using built-in local sample data without a paired console.
+
+See the [server guide](server/README.md) for deployment and build dependencies.
 
 </details>
 
@@ -165,11 +174,11 @@ Requires [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk) (`PS5_PAYLOAD
 # Run host unit tests
 make -C tv_app host-test
 
-# Cross-compile PS5 ELF (writes out/psstats-v0.2.0.elf + .sha256)
+# Cross-compile PS5 ELF (writes out/psstats-v0.3.0.elf + .sha256)
 make -C tv_app
 
 # Verify built ELF output
-sh tools/verify_v02_elf.sh
+(cd tv_app && sha256sum -c ../out/psstats-v0.3.0.elf.sha256)
 ```
 
 </details>

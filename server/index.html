@@ -15,20 +15,19 @@
   <link rel="stylesheet" href="./app.css?v=psapp-6">
   <link rel="stylesheet" href="./member.css?v=gsap-1">
   <link rel="stylesheet" href="./activity.css?v=psapp-5">
-  <link rel="stylesheet" href="./friends.css?v=psapp-5">
+  <link rel="stylesheet" href="./friends.css?v=social-1">
   <link rel="stylesheet" href="./ps-app.css?v=psapp-6">
-  <link rel="stylesheet" href="./ps-discover.css?v=psapp-5">
+  <link rel="stylesheet" href="./social.css?v=social-3">
   <link rel="stylesheet" href="./profile-editor.css?v=profile-1">
 </head>
 <body>
-  <div id="app" class="app-shell">
+  <div id="app" class="app-shell" data-booting>
     <div class="status-view" role="status" aria-label="Loading game profile">
       <div class="spinner" aria-hidden="true"></div>
+      <p>Loading game profile…</p>
     </div>
   </div>
-  <script defer src="./vendor/gsap/gsap.min.js"></script>
-  <script defer src="./vendor/gsap/ScrollTrigger.min.js"></script>
-  <script defer src="./vendor/gsap/DrawSVGPlugin.min.js"></script>
-  <script type="module" src="./app.js?v=gsap-3"></script>
+  <!-- build:guest-shell -->
+  <script type="module" src="./app.js?v=social-3" async></script>
 </body>
 </html>

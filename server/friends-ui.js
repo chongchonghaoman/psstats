@@ -1,6 +1,6 @@
 import { t, fmtNumber } from "./i18n.js?v=gsap-1";
 import { avatarImage } from "./profile-avatar.js?v=profile-1";
-import { icon } from "./icons.js?v=psapp-5";
+import { icon } from "./icons.js?v=social-1";
 
 const label = key => t("friends." + key);
 const escape = value => String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -36,21 +36,21 @@ async function requestFriends(query, body, signal) {
   return response.json();
 }
 
-export function mountFriends(container, {account, onUnauthorized}) {
+export function mountFriends(container, {account, friendGroups, chatSummary, onChanged, onUnauthorized}) {
   let view = "list", query = "", selected = null, rows = new Map();
   let groupData = {friends:[],incoming:[],outgoing:[]}, searchResults = [];
   let alive = true, busy = false, controller;
   const psApp = document.documentElement.dataset.theme === "playstation";
   const shareId = `<p class="friends-share">${label("your_id")} <code dir="ltr">${escape(account.loginId)}</code></p>`;
-  const chatLink = 'href="https://www.playstation.com/playstation-app/" target="_blank" rel="noopener noreferrer"';
   const addFriend = `<button class="${psApp ? "ps-circle-action" : "friends-primary"}" type="button" data-view="search" aria-label="${label("add_friend")}" title="${label("add_friend")}">${icon(psApp ? "compose" : "search",17)}${psApp ? "" : `<span>${label("add_friend")}</span>`}</button>`;
   const requests = `<button type="button" data-view="requests" aria-pressed="false">${label("requests")} <span data-count="incoming"></span></button>`;
-  const tabs = `<nav class="friends-tabs" aria-label="${label("sections")}">${psApp ? `<a ${chatLink} aria-label="${t("discover.chats")} · PlayStation App">${t("discover.chats")}</a>` : ""}
+  const unreadBadge = '<span class="friends-chat-count" data-chat-count hidden></span>';
+  const tabs = `<nav class="friends-tabs" aria-label="${label("sections")}"><a href="#/chat" class="friends-chat-tab" aria-label="${t("discover.chats")}">${psApp ? "" : icon("chat",16)}${t("discover.chats")}${unreadBadge}</a>
     <button type="button" data-view="list" aria-pressed="true">${label(psApp ? "friends" : "my_friends")} <span data-count="friends"></span></button>${psApp ? "" : requests}</nav>`;
-  const tools = psApp ? `<div class="ps-social-toolbar">${tabs}<span class="ps-social-actions"><a class="ps-circle-action" ${chatLink} aria-label="${t("discover.chats")} · PlayStation App">${icon("headset",18)}</a>${addFriend}</span></div>` : tabs;
+  const tools = psApp ? `<div class="ps-social-toolbar">${tabs}<span class="ps-social-actions"><a class="ps-circle-action" href="#/help" aria-label="${t("help.title")}" title="${t("help.title")}">${icon("help",18)}</a>${addFriend}</span></div>` : tabs;
   container.innerHTML = `<section class="friends-page" aria-labelledby="friends-title">
     <header class="friends-header"><div><h1 id="friends-title">${psApp ? t("discover.social") : label("title")}</h1>
-      ${psApp ? "" : shareId}</div>${psApp ? "" : addFriend}</header>${tools}
+      ${psApp ? "" : shareId}</div>${psApp ? "" : `<div class="friends-header-actions"><a class="friends-secondary" href="#/help" aria-label="${t("help.title")}" title="${t("help.title")}">${icon("help",17)}</a>${addFriend}</div>`}</header>${tools}
     <p class="friends-status" role="status" aria-live="polite"></p><div class="friends-body"></div>
     ${psApp ? `<div class="ps-social-requests">${requests}</div><details class="ps-player-id"><summary>${label("your_id")}</summary><code dir="ltr">${escape(account.loginId)}</code></details>` : ""}</section>`;
   const body = container.querySelector(".friends-body"), status = container.querySelector(".friends-status");
@@ -106,16 +106,32 @@ export function mountFriends(container, {account, onUnauthorized}) {
     }
     setControls();
   }
-  async function refresh(notice = "") {
+  async function loadUnread(signal, fresh) {
+    try {
+      const data = await chatSummary(fresh);
+      if (!alive || signal.aborted) return;
+      const total = Number(data.unread) || 0;
+      for (const badge of container.querySelectorAll("[data-chat-count]")) {
+        badge.textContent = total ? fmtNumber(total) : ""; badge.hidden = !total;
+      }
+      for (const row of container.querySelectorAll(".friends-person")) {
+        const info = data.conversations?.find(c => c.friend.loginId === row.dataset.loginId);
+        row.querySelector(".friends-unread")?.remove();
+        if (info?.unread) row.querySelector(".friends-person-main")?.insertAdjacentHTML("beforeend", `<span class="friends-unread">${fmtNumber(info.unread)}</span>`);
+      }
+    } catch {}
+  }
+  async function refresh(notice = "", fresh = false) {
     controller?.abort();
     const active = new AbortController(); controller = active;
     message(label("loading"));
     try {
       const lookup = view === "search" && query ? requestFriends("?q="+encodeURIComponent(query),null,active.signal) : null;
-      const [groups, matches] = await Promise.all([requestFriends("",null,active.signal),lookup]);
+      const [groups, matches] = await Promise.all([friendGroups(fresh),lookup]);
       if (!alive || active.signal.aborted) return;
       groupData = groups; searchResults = matches?.players || [];
       render(true); message(notice);
+      loadUnread(active.signal, fresh);
     } catch (e) {
       if (!alive || active.signal.aborted) return;
       if (e.status === 401) return onUnauthorized();
@@ -129,13 +145,14 @@ export function mountFriends(container, {account, onUnauthorized}) {
     busy = true; setControls();
     try {
       await requestFriends("",{action,loginId,requestId});
+      onChanged();
       if (!alive) return;
       if (view !== "search") selected = null;
-      await refresh(label("updated"));
+      await refresh(label("updated"), true);
     } catch (e) {
       if (!alive) return;
       if (e.status === 401) return onUnauthorized();
-      await refresh();
+      await refresh("", true);
       if (alive) message(e.status === 429 ? t("member.rate_limited") : label("action_failed"),true);
     } finally { busy = false; if (alive) setControls(); }
   }
@@ -147,12 +164,14 @@ export function mountFriends(container, {account, onUnauthorized}) {
       if (view === "search") body.querySelector("#friends-query")?.focus();
       if (view !== "search" || query) refresh();
     } else if (button.dataset.profile) {
+      // Accepted friends open the full read-only profile; people who are not friends yet keep the small card.
+      if (rows.get(button.dataset.profile)?.state === "friends") { location.hash = "#/friend/" + button.dataset.profile; return; }
       selected=button.dataset.profile; render(); body.querySelector("[data-back]")?.focus();
     } else if (button.hasAttribute("data-back")) {
       const previous = selected; selected = null; render();
       Array.from(body.querySelectorAll("[data-profile]")).find(el=>el.dataset.profile===previous)?.focus();
     } else if (button.dataset.action) mutate(button);
-    else if (button.hasAttribute("data-retry")) refresh();
+    else if (button.hasAttribute("data-retry")) refresh("", true);
   }
   function submit(event) {
     if (!event.target.matches(".friends-search")) return;
@@ -160,7 +179,7 @@ export function mountFriends(container, {account, onUnauthorized}) {
     if (query) refresh();
   }
   function onVisible() {
-    if (!document.hidden && !busy && view !== "search") refresh();
+    if (!document.hidden && !busy && view !== "search") refresh("", true);
   }
   container.addEventListener("click",click);
   container.addEventListener("submit",submit);

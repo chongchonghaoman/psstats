@@ -1,18 +1,30 @@
 {
-  "discover.social": ["Social", "Social", "Social", "社交", "Общение", "التواصل", "Sosyal", "Sosial", "Social", "Soziales", "Social", "اجتماعی"],
-  "discover.chats": ["Chats", "Chats", "Conversas", "聊天", "Чаты", "المحادثات", "Sohbetler", "Obrolan", "Discussions", "Chats", "Chat", "گفتگوها"],
-  "discover.latest": ["Latest", "Novedades", "Novidades", "最新", "Новинки", "الأحدث", "En yeniler", "Terbaru", "Nouveautés", "Aktuelles", "Novità", "تازه‌ها"],
-  "discover.collections": ["Collections", "Colecciones", "Coleções", "精选集", "Коллекции", "المجموعات", "Koleksiyonlar", "Koleksi", "Collections", "Sammlungen", "Raccolte", "مجموعه‌ها"],
-  "discover.deals": ["Deals", "Ofertas", "Ofertas", "优惠", "Скидки", "العروض", "Fırsatlar", "Penawaran", "Promotions", "Angebote", "Offerte", "تخفیف‌ها"],
-  "discover.hardware": ["Hardware", "Hardware", "Hardware", "硬件", "Устройства", "الأجهزة", "Donanım", "Perangkat keras", "Matériel", "Hardware", "Hardware", "سخت‌افزار"],
-  "discover.subscriptions": ["Subscriptions", "Suscripciones", "Assinaturas", "订阅", "Подписки", "الاشتراكات", "Abonelikler", "Langganan", "Abonnements", "Abonnements", "Abbonamenti", "اشتراک‌ها"],
-  "discover.explore": ["View in PS Store", "Ver en PS Store", "Ver na PS Store", "在 PS Store 查看", "Открыть в PS Store", "عرض في PS Store", "PS Store’da görüntüle", "Lihat di PS Store", "Voir sur le PS Store", "Im PS Store ansehen", "Visualizza su PS Store", "نمایش در PS Store"],
-  "discover.openStore": ["Open PlayStation Store", "Abrir PlayStation Store", "Abrir PlayStation Store", "打开 PlayStation Store", "Открыть PlayStation Store", "فتح PlayStation Store", "PlayStation Store’u aç", "Buka PlayStation Store", "Ouvrir le PlayStation Store", "PlayStation Store öffnen", "Apri PlayStation Store", "باز کردن PlayStation Store"],
-  "discover.categories": ["Store categories", "Categorías de la tienda", "Categorias da loja", "商店分类", "Категории магазина", "فئات المتجر", "Mağaza kategorileri", "Kategori toko", "Catégories de la boutique", "Shop-Kategorien", "Categorie del negozio", "دسته‌بندی‌های فروشگاه"],
-  "discover.wishlist": ["Wishlist", "Lista de deseos", "Lista de desejos", "心愿单", "Список желаний", "قائمة الأمنيات", "İstek listesi", "Daftar keinginan", "Liste de souhaits", "Wunschliste", "Lista dei desideri", "فهرست علاقه‌مندی‌ها"],
-  "discover.picks": ["Featured games", "Juegos destacados", "Jogos em destaque", "精选游戏", "Избранные игры", "ألعاب مميزة", "Öne çıkan oyunlar", "Game pilihan", "Jeux à la une", "Ausgewählte Spiele", "Giochi in evidenza", "بازی‌های برگزیده"],
-  "discover.latestNews": ["Latest news", "Últimas noticias", "Últimas notícias", "最新资讯", "Последние новости", "آخر الأخبار", "Son haberler", "Berita terbaru", "Dernières actualités", "Neueste Nachrichten", "Ultime notizie", "تازه‌ترین خبرها"],
-  "discover.viewAll": ["View all", "Ver todo", "Ver tudo", "查看全部", "Все новости", "عرض الكل", "Tümünü gör", "Lihat semua", "Tout voir", "Alle anzeigen", "Vedi tutto", "مشاهده همه"],
-  "discover.news": ["News", "Noticias", "Notícias", "资讯", "Новости", "الأخبار", "Haberler", "Berita", "Actualités", "Neuigkeiten", "Notizie", "اخبار"],
-  "discover.officialNews": ["Official News", "Noticias oficiales", "Notícias oficiais", "官方资讯", "Официальные новости", "الأخبار الرسمية", "Resmî haberler", "Berita resmi", "Actualités officielles", "Offizielle News", "Notizie ufficiali", "اخبار رسمی"]
+  "discover.social": [
+    "Social",
+    "Social",
+    "Social",
+    "社交",
+    "Общение",
+    "التواصل",
+    "Sosyal",
+    "Sosial",
+    "Social",
+    "Soziales",
+    "Social",
+    "اجتماعی"
+  ],
+  "discover.chats": [
+    "Chats",
+    "Chats",
+    "Conversas",
+    "聊天",
+    "Чаты",
+    "المحادثات",
+    "Sohbetler",
+    "Obrolan",
+    "Discussions",
+    "Chats",
+    "Chat",
+    "گفتگوها"
+  ]
 }

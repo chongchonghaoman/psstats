@@ -1,7 +1,7 @@
 PS5_HOST ?= ps5
 PS5_PORT ?= 9021
 
-VERSION := 0.2.0
+VERSION := $(shell awk '$$2 == "PSSTATS_TV_VERSION" {gsub(/"/,"",$$3); print $$3}' src/tv_app.h)
 
 ifdef PS5_PAYLOAD_SDK
     include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
@@ -12,7 +12,7 @@ endif
 HOST_CC     ?= cc
 OUT_DIR     := ../out
 BUILD_DIR   := build
-ELF         := $(OUT_DIR)/psstats-v0.2.0.elf
+ELF         := $(OUT_DIR)/psstats-v$(VERSION).elf
 SHA         := $(ELF).sha256
 
 BEARSSL_DIR := ../survey/external/bearssl
@@ -51,7 +51,7 @@ $(OUT_DIR) $(BUILD_DIR):
 $(TRUST_H): $(CERT_FILES) ../tools/gen_trust_anchors.py
 	python3 ../tools/gen_trust_anchors.py $(CERTS_DIR) $(TRUST_H)
 
-$(ASSETS_H): tools/gen_assets.py web/index.html web/tv_extra.css web/screen_tv.js \
+$(ASSETS_H): src/tv_app.h tools/gen_assets.py web/index.html web/tv_extra.css web/screen_tv.js \
              ../companion/display/screen.css ../server/library.js ../server/vendor/qrcode.js \
              ../server/icons/icon-192.png ../server/icons/icon-512.png | $(BUILD_DIR)
 	python3 tools/gen_assets.py .. $(VERSION) $@

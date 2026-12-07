@@ -139,12 +139,6 @@ int tv_httpd_listen(int *out_port) {
     return -1;
 }
 
-static long monotonic_sec(void) {
-    struct timespec ts;
-    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) return (long)ts.tv_sec;
-    return (long)time(NULL);
-}
-
 static int find_header_value(const char *headers, const char *name, char *out, size_t cap) {
     size_t nlen = strlen(name);
     const char *p = headers;
@@ -397,30 +391,13 @@ void *tv_httpd_thread(void *arg) {
     tv_runtime_t *rt = (tv_runtime_t *)arg;
     if (!rt || rt->listen_fd < 0) return NULL;
 
-    int timeout_sec = PSSTATS_TV_TIMEOUT_SEC;
-#ifdef HOST_TEST
-    const char *env_to = getenv("PS5STATS_HTTP_TIMEOUT");
-    if (env_to && env_to[0] != '\0') {
-        int t = atoi(env_to);
-        if (t > 0) timeout_sec = t;
-    }
-#endif
-
-    long deadline = monotonic_sec() + timeout_sec;
     int quit = 0;
 
     while (!quit && !rt->stop_requested) {
-        long rem = deadline - monotonic_sec();
-        if (rem <= 0) {
-            ps5stats_log("HTTP server timeout (%d s) reached, exiting", timeout_sec);
-            rt->stop_requested = 1;
-            break;
-        }
-
         fd_set rfds;
         FD_ZERO(&rfds);
         FD_SET(rt->listen_fd, &rfds);
-        struct timeval tv = {.tv_sec = rem > 1 ? 1 : rem, .tv_usec = 0};
+        struct timeval tv = {.tv_sec = 1, .tv_usec = 0};
         int sel = select(rt->listen_fd + 1, &rfds, NULL, NULL, &tv);
         if (sel < 0) {
             if (errno == EINTR) continue;
@@ -439,6 +416,7 @@ void *tv_httpd_thread(void *arg) {
         close(cfd);
     }
 
+    rt->stop_requested = 1;
     close(rt->listen_fd);
     rt->listen_fd = -1;
     return NULL;

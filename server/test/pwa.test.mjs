@@ -4,10 +4,26 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
+import { middleware } from "../middleware.js";
 import { cup, trophyGrades } from "../icons.js";
 import { languages, direction, languageStorageKey, initLanguage, setLanguage, t, duration, stamp, percent, fmtNumber } from "../i18n.js";
 
 const SERVER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+test("edge first-screen selection preserves subresources under a prefix matcher", () => {
+  function route(path, cookie = "", site = "same-origin") {
+    return middleware({request:new Request("https://example.test" + path, {headers:{Cookie:cookie,"Sec-Fetch-Site":site}}),
+      next:()=>"pass", rewrite:target=>target});
+  }
+  for (const path of ["/assets/hash/app.js", "/assets/hash/app.css", "/sw.js", "/shell.html", "/api/auth/me"]) {
+    assert.equal(route(path), "pass", path);
+  }
+  assert.equal(route("/"), "/first-visit.html");
+  assert.equal(route("/", "ps5s=session"), "pass");
+  assert.equal(route("/", "", "cross-site"), "pass");
+  assert.equal(route("/shell-guest").headers.get("Vary"), "Cookie");
+  assert.equal(route("/shell-guest", "ps5s=session").headers.get("X-PSStats-Guest"), "0");
+});
 
 test("PWA static files, manifest, sw.js, and PNG icons are valid", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(SERVER_DIR, "manifest.webmanifest"), "utf8"));
@@ -41,9 +57,7 @@ test("PWA static files, manifest, sw.js, and PNG icons are valid", () => {
   }
 });
 
-test("all four trophy grades render scalable artwork and are cached offline", () => {
-  const sw = fs.readFileSync(path.join(SERVER_DIR, "sw.js"), "utf8");
-  const cached = runInNewContext(sw + "\nSHELL_ASSETS", {self: {addEventListener() {}}});
+test("all four trophy grades render scalable artwork", () => {
   assert.deepEqual(trophyGrades, ["platinum", "gold", "silver", "bronze"]);
   for (const grade of trophyGrades) {
     const src = `./icons/psapp/${grade}.svg`;
@@ -52,21 +66,19 @@ test("all four trophy grades render scalable artwork and are cached offline", ()
       assert.ok(markup.includes(`src="${src}"`));
       assert.ok(markup.includes(`width="${size}" height="${size}"`));
     }
-    assert.ok(cached.includes(src), src);
     const artwork = fs.readFileSync(path.join(SERVER_DIR, src), "utf8");
     assert.match(artwork, /<svg\b[^>]*\bviewBox=/);
     assert.doesNotMatch(artwork, /<image\b|data:image\//i);
   }
 });
 
-test("every interface language has the same messages, parameters and offline coverage", () => {
+test("every interface language has the same messages and parameters", () => {
   const codes = "en es pt-BR zh-CN ru ar tr id fr de it fa".split(" ");
   assert.deepEqual(Object.keys(languages), codes);
   const read = file => fs.readFileSync(path.join(SERVER_DIR,file),"utf8");
   const baseline = JSON.parse(read("locales/en.json"));
   const keys = Object.keys(baseline).sort();
   const params = text => [...text.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort();
-  const cached = runInNewContext(read("sw.js") + "\nSHELL_ASSETS", {self:{addEventListener(){}}});
   for (const code of codes) {
     const pack = JSON.parse(read("locales/"+code+".json"));
     assert.equal(pack["ui.title"], "PSStats", code);
@@ -76,7 +88,6 @@ test("every interface language has the same messages, parameters and offline cov
       assert.deepEqual(params(pack[key]), params(baseline[key]),code+" "+key);
     }
     assert.equal(direction(code), ["ar","fa"].includes(code)?"rtl":"ltr");
-    assert.ok(cached.some(asset=>asset.split("?")[0]==="./locales/"+code+".json"));
   }
   for (const file of ["app.js","i18n.js","member-ui.js","activity-ui.js"]) {
     const source = read(file);
@@ -85,6 +96,96 @@ test("every interface language has the same messages, parameters and offline cov
     }
     for (const [,key] of source.matchAll(/\bmsg\("(\w+)"\)/g)) assert.ok(Object.hasOwn(baseline,"member."+key),key);
   }
+});
+
+test("worker serves the shell before revalidation and caches only requested public assets", async () => {
+  const origin = "https://example.test";
+  const prefix = "/assets/test-release/";
+  const cached = new Map([["/", new Response("cached shell")]]);
+  const key = req => typeof req === "string" ? req : req.url;
+  const cache = {match: async req => cached.get(key(req))?.clone(), put: async (req, res) => cached.set(key(req), res)};
+  const events = {};
+  let network, fetches = 0;
+  const worker = fs.readFileSync(path.join(SERVER_DIR, "sw.js"), "utf8").replaceAll("__RELEASE__", "test-release");
+  runInNewContext(worker, {
+    self: {location: {origin}, addEventListener: (name, fn) => events[name] = fn},
+    URL, Request, caches: {open: async () => cache, match: cache.match},
+    fetch: () => { fetches++; return network; }
+  });
+  function dispatch(path, mode, init) {
+    const request = {url: origin + path, mode, method: "GET", headers: new Headers(), ...init};
+    const work = [];
+    let response;
+    events.fetch({request, respondWith(promise) { response = promise; }, waitUntil(promise) { work.push(promise); }});
+    return {response, work};
+  }
+  let resolve;
+  network = new Promise(done => { resolve = done; });
+  const navigation = dispatch("/", "navigate");
+  assert.equal(await (await navigation.response).text(), "cached shell");
+  resolve(new Response(prefix + " updated html", {headers: {"Content-Type": "text/html"}}));
+  await Promise.all(navigation.work);
+  assert.equal(await (await cache.match("/")).text(), prefix + " updated html");
+  for (const response of [
+    new Response("/assets/another-build/app.js", {headers: {"Content-Type":"text/html"}}),
+    new Response(prefix + " cookie-specific", {headers: {"Content-Type":"text/html", Vary:"Cookie"}})
+  ]) {
+    network = Promise.resolve(response);
+    const update = dispatch("/", "navigate");
+    await update.response;
+    await Promise.all(update.work);
+    assert.equal(await (await cache.match("/")).text(), prefix + " updated html");
+  }
+  for (const path of [prefix + "locales/zh-CN.json", prefix + "icons/psapp/gold.svg"]) {
+    network = Promise.resolve(new Response("public bytes"));
+    const first = dispatch(path, "cors");
+    assert.equal(await (await first.response).text(), "public bytes");
+    await Promise.all(first.work);
+    const count = fetches;
+    assert.equal(await (await dispatch(path, "cors").response).text(), "public bytes");
+    assert.equal(fetches, count);
+  }
+  network = Promise.resolve(new Response("sensitive", {headers: {"Cache-Control": "private, no-store"}}));
+  const skipped = dispatch(prefix + "test.svg", "cors");
+  await skipped.response;
+  await Promise.all(skipped.work);
+  assert.equal(await cache.match(origin + prefix + "test.svg"), undefined);
+  for (const path of ["/api/auth/me", "/downloads/psstats-connect.elf", "/dev/sample-view/games.json", "/unknown"]) {
+    assert.equal(dispatch(path, "navigate").response, undefined);
+  }
+  assert.equal(dispatch("/", "navigate", {headers: new Headers({Authorization: "test"})}).response, undefined);
+});
+
+test("a replacement worker claims live pages and can serve their previous immutable assets", async () => {
+  const origin = "https://example.test";
+  const latest = "c".repeat(16), previous = "b".repeat(16), oldest = "a".repeat(16);
+  const root = "/assets/" + latest + "/";
+  const oldAsset = origin + "/assets/" + previous + "/lazy.js";
+  const prefix = "ps5stats-shell-";
+  const keys = [prefix + oldest, "member-cache", prefix + previous, prefix + latest];
+  const calls = [], events = {};
+  const lifetime = name => new Promise((resolve, reject) => events[name]({
+    waitUntil(task) { Promise.resolve(task).then(resolve, reject); }
+  }));
+  const cache = {addAll: async () => calls.push("precache"), put: async () => calls.push("shell")};
+  const sw = fs.readFileSync(path.join(SERVER_DIR, "sw.js"), "utf8").replaceAll("__RELEASE__", latest);
+  runInNewContext(sw, {
+    self: {location: {origin}, addEventListener: (name, fn) => events[name] = fn,
+      skipWaiting: async () => calls.push("skip"), clients: {claim: async () => calls.push("claim")}},
+    caches: {keys: async () => keys, open: async () => cache, delete: async name => calls.push(name),
+      match: async (req, {cacheName}) => cacheName === prefix + previous && req.url === oldAsset ? new Response("old JS") : undefined},
+    URL, Request, fetch: async () => new Response(root + "app.js", {headers: {"Content-Type": "text/html"}})
+  });
+  await lifetime("install");
+  await lifetime("activate");
+  assert.deepEqual(calls, ["precache", "shell", "skip", "claim", prefix + oldest]);
+  let reply;
+  events.message({data: {type: "get-shell-release"}, source: {postMessage: msg => reply = msg}});
+  assert.equal(reply.type, "shell-release");
+  assert.equal(reply.root, root);
+  let response;
+  events.fetch({request: new Request(oldAsset), respondWith(task) { response = task; }});
+  assert.equal(await (await response).text(), "old JS");
 });
 
 test("a language switch persists only the choice, formats Gregorian dates and quantities and updates direction", async tctx => {

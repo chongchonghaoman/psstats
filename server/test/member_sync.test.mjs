@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {handlePairing} from "../lib/deviceHandlers.js";
 import {handleMemberProfile,handleDeviceSync} from "../lib/profileHandlers.js";
 import {handleViewJson,handleViewGame,handleViewImg} from "../lib/viewHandlers.js";
-import {saveProfile,latestProfile} from "../lib/memberStore.js";
+import {saveProfile,latestProfile,mergeMemberCovers} from "../lib/memberStore.js";
 import {handleActivity} from "../cloud-functions/api/view/activity.js";
 import {hashPasswordScrypt,createSessionToken} from "../lib/viewAuth.js";
 import {makeFakeStore,FIXED_NOW_MS as now} from "./helpers.mjs";
@@ -68,6 +68,37 @@ test("immutable profile revisions keep only the newest complete document, includ
   assert.equal((await saveProfile(s,a,last,now)).status,200);
   assert.equal([...s.data.keys()].filter(k=>k.includes("/profiles/")).length,1);
   assert.equal((await handleMemberProfile(req(a,doc("未来",new Date(now+600000).toISOString())),env,s,now)).status,400);
+});
+
+test("home overview limits the first paint while preserving full totals, rankings and account boundaries", async () => {
+  const store = makeFakeStore();
+  const profile = doc();
+  profile.games = Array.from({length: 12}, (_, index) => ({
+    ...profile.games[0], titleId: "PPSA" + (10000 + index), name: "Game " + index,
+    lastPlayed: new Date(now - index * 86400000).toISOString(), playtimeSec: index * 60
+  }));
+  assert.equal((await handleMemberProfile(req(a, profile), env, store, now)).status, 200);
+  const read = (account, key) => handleViewJson(req(account), env, store, now, "view/" + key + ".json");
+  const full = await (await read(a, "overview")).json();
+  const home = await (await read(a, "home")).json();
+  assert.equal(full.accountId, a.id);
+  assert.equal(full.games.length, 12);
+  assert.equal(full.complete, true);
+  assert.equal(home.complete, false);
+  assert.equal(home.revision, full.revision);
+  assert.deepEqual(home.summary, full.summary);
+  assert.equal(home.summary.totals.games, 12);
+  assert.deepEqual(home.games.map(g => g.name), ["Game 0", "Game 1", "Game 2", "Game 3", "Game 4", "Game 11"]);
+  assert.ok(!full.games.some(game => game.trophies.list || game.sessions || game.dailyPlaytime));
+  await mergeMemberCovers(store, a, {PPSA10000: "f".repeat(64)});
+  const next = await (await read(a, "home")).json();
+  assert.notEqual(next.revision, home.revision);
+  assert.equal(next.games[0].icon, "f".repeat(64));
+  const other = await (await read(b, "home")).json();
+  assert.equal(other.accountId, b.id);
+  assert.equal(other.complete, true);
+  assert.deepEqual(other.games, []);
+  assert.equal((await read(null, "overview")).status, 401);
 });
 
 test("device sync normalizes uncalibrated console clocks while keeping manual profile checks strict", async () => {

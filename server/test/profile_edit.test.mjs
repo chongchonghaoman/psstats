@@ -55,6 +55,13 @@ test("profile edits persist for an existing session, friends and a later console
   assert.equal((await readSummary()).users[0].name, account.displayName);
   const me = await handleAuthMe(request(a, "/api/auth/me"), env, store, now);
   assert.deepEqual((await me.json()).account, account);
+  const startup = await handleAuthMe(request(a, "/api/auth/me?session=1"), env,
+    () => { throw Error("Session validation must not wait on the profile store"); }, now);
+  assert.equal(startup.status, 200);
+  const session = await startup.json();
+  assert.deepEqual(session.account, a);
+  assert.ok(session.exp);
+  assert.equal((await handleAuthMe(request(null, "/api/auth/me?session=1"), env, store, now)).status, 401);
   const [match] = await findPlayers(store, "café 🌙", b.loginId);
   assert.equal(match.avatarHash, account.avatarHash);
   assert.equal(match.loginId, a.loginId);

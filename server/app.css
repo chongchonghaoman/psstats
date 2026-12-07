@@ -1,3 +1,4 @@
+/* first-screen:start */
 :root {
   color-scheme: dark;
   --bg: #0b0c0e;
@@ -104,6 +105,7 @@ strong, b { font-weight: 600; }
 svg { display: inline-block; vertical-align: middle; flex-shrink: 0; }
 .svg-defs { position: absolute; overflow: hidden; pointer-events: none; }
 .ui-icon { display: inline-block; }
+/* first-screen:end */
 
 /* Sticky iOS Navigation Bar */
 .appbar {
@@ -392,11 +394,13 @@ h3 { font-weight: 600; }
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 .sort-control { display: inline-flex; align-items: center; gap: 4px; color: var(--blue); }
+/* first-screen:start */
 select { color: var(--ink); border-radius: 8px; background: var(--panel-2); border: 0.5px solid var(--sep); min-height: 38px; padding: 0 10px; font-size: 14px; }
 .sort-control select { color: var(--blue); border: 0; background: transparent; font-size: 13px; font-weight: 500; min-height: 32px; padding: 0 2px; }
 .language-picker { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .language-picker > span { min-width: 0; overflow-wrap: anywhere; }
 .language-picker select { max-width: 100%; min-width: 0; }
+/* first-screen:end */
 .sheet .language-picker { min-height: 50px; border-top: 0.5px solid var(--sep); }
 
 /* Game Grid */
@@ -528,6 +532,7 @@ select { color: var(--ink); border-radius: 8px; background: var(--panel-2); bord
 .award-desc { color: var(--dim); line-height: 1.45; }
 
 /* Empty, Loading & Login */
+/* first-screen:start */
 .empty, .status-view, .login-view { display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; }
 .empty { min-height: 170px; gap: 8px; padding: 24px 16px; color: var(--dim); }
 .empty h2 { font-size: 17px; color: var(--ink); }
@@ -536,6 +541,7 @@ select { color: var(--ink); border-radius: 8px; background: var(--panel-2); bord
 .status-view h1 { font-size: 20px; }
 .spinner { width: 25px; height: 25px; border: 2px solid var(--line); border-top-color: var(--blue); border-radius: 100%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+/* first-screen:end */
 .login-view { min-height: 100vh; min-height: 100dvh; padding: max(24px,env(safe-area-inset-top)) 24px 48px; }
 .login-form { width: min(100%, 344px); text-align: start; }
 .login-form > .brand-mark { margin: 0 auto 22px; }

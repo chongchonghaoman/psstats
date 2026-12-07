@@ -90,6 +90,8 @@ int main(void) {
 
     (void)collector_collect_profile(&g_rt.snap);
     cloud_sync_init(&g_rt);
+    cloud_sync_status_t initial_sync;
+    cloud_sync_get_status(&initial_sync);
 
     pthread_t http_tid, sync_tid;
     if (pthread_create(&http_tid, NULL, tv_httpd_thread, &g_rt) != 0) {
@@ -110,20 +112,20 @@ int main(void) {
              PSSTATS_TV_VERSION, g_rt.snap.games_count, g_rt.ip, listen_port);
     tv_notify(toast);
 
+    if (!initial_sync.linked) {
 #ifndef HOST_TEST
-    char local_url[128];
-    snprintf(local_url, sizeof(local_url), "http://127.0.0.1:%d/", listen_port);
-    int brc = sceSystemServiceLaunchWebBrowser(local_url, NULL);
-    pthread_mutex_lock(&g_rt.mu);
-    g_rt.browser_rc = brc;
-    pthread_mutex_unlock(&g_rt.mu);
-    ps5stats_log("sceSystemServiceLaunchWebBrowser(%s) rc=0x%08x", local_url, (unsigned)brc);
+        char local_url[128];
+        snprintf(local_url, sizeof(local_url), "http://127.0.0.1:%d/", listen_port);
+        int brc = sceSystemServiceLaunchWebBrowser(local_url, NULL);
+        ps5stats_log("sceSystemServiceLaunchWebBrowser(%s) rc=0x%08x", local_url, (unsigned)brc);
 #else
-    const char *no_browser = getenv("PS5STATS_NO_BROWSER");
-    pthread_mutex_lock(&g_rt.mu);
-    g_rt.browser_rc = (no_browser && strcmp(no_browser, "1") == 0) ? 0 : 1;
-    pthread_mutex_unlock(&g_rt.mu);
+        const char *no_browser = getenv("PS5STATS_NO_BROWSER");
+        int brc = (no_browser && strcmp(no_browser, "1") == 0) ? 0 : 1;
 #endif
+        pthread_mutex_lock(&g_rt.mu);
+        g_rt.browser_rc = brc;
+        pthread_mutex_unlock(&g_rt.mu);
+    }
 
     pthread_join(http_tid, NULL);
     cloud_sync_shutdown();

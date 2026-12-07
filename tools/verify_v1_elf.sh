@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-OUT_DIR="/mnt/d/ps5stats/out"
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT_DIR="$REPO_ROOT/out"
 ELF="$OUT_DIR/ps5stats.elf"
 
 test -f "$ELF"

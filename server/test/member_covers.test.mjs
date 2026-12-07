@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { handlePairing } from "../lib/deviceHandlers.js";
 import { handleDeviceCoverCheck, handleDeviceCoverUpload, handleDeviceSync } from "../lib/profileHandlers.js";
 import { handleViewGame, handleViewImg, handleViewJson } from "../lib/viewHandlers.js";
+import { mergeMemberCovers } from "../lib/memberStore.js";
 import { createSessionToken } from "../lib/viewAuth.js";
 import { FIXED_NOW_MS as now, makeFakeStore, putObjectInStore, sha256 } from "./helpers.mjs";
 
@@ -98,6 +99,9 @@ test("paired PS5 cover check, upload, deduplication, and per-member isolation", 
   }), env, store, now, pngHash);
   assert.equal(imgRes.status, 200);
   assert.equal(imgRes.headers.get("content-type"), "image/png");
+  assert.equal(imgRes.headers.get("cache-control"), "private, max-age=31536000, immutable");
+  assert.equal(imgRes.headers.get("vary"), "Cookie");
+  assert.equal(imgRes.headers.get("x-psstats-member"), alice.id);
   assert.deepEqual(Buffer.from(await imgRes.arrayBuffer()), pngBytes);
 
   // Bob cannot view Alice's cover until Bob checks with his own PS5 copy
@@ -105,6 +109,8 @@ test("paired PS5 cover check, upload, deduplication, and per-member isolation", 
     headers: { cookie: memberCookie(bob) },
   }), env, store, now, pngHash);
   assert.equal(bobBlocked.status, 404);
+  assert.equal(bobBlocked.headers.get("cache-control"), "private, no-store");
+  assert.equal(bobBlocked.headers.get("x-psstats-member"), null);
 
   // Bob checks with matching valid image hash -> deduplicated without re-upload
   const bobCheck = await (await handleDeviceCoverCheck(jsonReq(site + "/api/device/cover/check", {
@@ -115,4 +121,51 @@ test("paired PS5 cover check, upload, deduplication, and per-member isolation", 
     headers: { cookie: memberCookie(bob) },
   }), env, store, now, pngHash);
   assert.equal(bobImg.status, 200);
+  assert.equal(bobImg.headers.get("x-psstats-member"), bob.id);
+});
+
+test("concurrent image requests share one allowlist read per store and member", async () => {
+  const store = makeFakeStore();
+  const otherStore = makeFakeStore();
+  const first = await putObjectInStore(store, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  const second = await putObjectInStore(store, Buffer.from([0xff, 0xd8, 0xff, 0xdb]));
+  const key = `members/${alice.id}/covers.json`;
+  await mergeMemberCovers(store, alice, { PPSA00001: first.h, PPSA00002: second.h });
+  await putObjectInStore(otherStore, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+  let reads = 0;
+  let failNextRead = false;
+  const get = store.get;
+  store.get = async (requested, options) => {
+    if (requested === key) {
+      reads++;
+      if (failNextRead) {
+        failNextRead = false;
+        throw new Error("temporary storage failure");
+      }
+    }
+    return get(requested, options);
+  };
+  const image = (hash, clock = now, source = store, cookie = memberCookie(alice)) => handleViewImg(
+    new Request(site + "/api/view/img/" + hash, {headers: {cookie}}), env, source, clock
+  );
+  const concurrent = await Promise.all(Array.from({ length: 16 }, (_, i) => image(i % 2 ? first.h : second.h)));
+  assert.ok(concurrent.every(res => res.status === 200));
+  assert.equal((await image(first.h, now + 1)).status, 200);
+  assert.equal(reads, 1);
+  assert.equal((await image(first.h, now, otherStore)).status, 404);
+  const anon = await image(first.h, now, store, "");
+  assert.equal(anon.status, 401);
+  assert.equal(anon.headers.get("cache-control"), "private, no-store");
+
+  await mergeMemberCovers(store, alice, { PPSA00001: second.h });
+  assert.equal((await image(first.h)).status, 404);
+  assert.equal((await image(second.h)).status, 200);
+
+  // Stand in for a write by another function instance, which has its own cache.
+  await store.set(key, JSON.stringify({ covers: { PPSA00001: first.h } }));
+  failNextRead = true;
+  assert.equal((await image(first.h, now + 11_000)).status, 404);
+  assert.equal((await image(first.h, now + 11_001)).status, 200);
+  assert.equal((await image(second.h, now + 11_001)).status, 404);
 });

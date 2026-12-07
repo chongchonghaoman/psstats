@@ -1,5 +1,5 @@
 import {fmtNumber, t} from "./i18n.js?v=gsap-1";
-import {icon} from "./icons.js?v=psapp-5";
+import {icon} from "./icons.js?v=social-1";
 
 const SIZE = 256;
 const SOURCE_LIMIT = 12 * 1024 * 1024;

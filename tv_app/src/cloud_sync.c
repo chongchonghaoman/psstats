@@ -504,7 +504,10 @@ static void perform_sync_step(int force) {
     int games_cnt = 0;
 
     pthread_mutex_lock(&rt->mu);
-    if (rt->snap.profile_json && rt->snap.profile_len > 0 && rt->snap.games_count > 0) {
+    /* A resident process may rescan after another PS5 user takes the foreground.
+       The loaded device token belongs to the user selected at startup. */
+    if (strcmp(rt->snap.uid_hex, g_sync.uid_hex) == 0 &&
+        rt->snap.profile_json && rt->snap.profile_len > 0 && rt->snap.games_count > 0) {
         payload = (char *)malloc(rt->snap.profile_len + 1);
         if (payload) {
             memcpy(payload, rt->snap.profile_json, rt->snap.profile_len + 1);

@@ -1,3 +1,5 @@
+import english from "./locales/en.json" with { type: "json" };
+
 export const languages = Object.freeze({
   en: "English", es: "Español", "pt-BR": "Português (Brasil)", "zh-CN": "简体中文",
   ru: "Русский", ar: "العربية", tr: "Türkçe", id: "Bahasa Indonesia",
@@ -7,13 +9,13 @@ export const languageStorageKey = "ps5stats.language";
 export const locale = () => current;
 export const direction = code => code === "ar" || code === "fa" ? "rtl" : "ltr";
 const supported = code => Object.hasOwn(languages, code) ? code : "en";
-const packs = new Map();
+const packs = new Map([["en", english]]);
 const formatters = new Map();
-let current = "en", messages = {}, requestVersion = 0;
+let current = "en", messages = english, requestVersion = 0;
 
 function loadPack(code) {
   if (!packs.has(code)) {
-    const url = new URL("./locales/" + code + ".json?v=gsap-1", import.meta.url);
+    const url = new URL("./locales/" + code + ".json?v=social-1", import.meta.url);
     const loading = fetch(url).then(async response => {
       if (!response.ok) throw Error("Language file unavailable");
       const pack = await response.json();
@@ -63,8 +65,7 @@ export function languagePicker() {
   ).join("");
   return `<label class="language-picker" for="app-language"><span>${t("ui.language")}</span><select id="app-language" data-language>${options}</select></label><span class="language-status" data-language-status role="status" hidden></span>`;
 }
-export function appearancePicker(compact = false) {
-  const theme = document.documentElement.dataset.theme;
+export function appearancePicker(compact = false, theme = document.documentElement.dataset.theme) {
   const choices = [["light", t("ui.light")], ["dark", t("ui.dark")], ["playstation", "PlayStation App"]];
   if (compact) return `<label class="auth-preference"><span>${t("ui.appearance")}</span><select data-appearance>
     ${choices.map(([id, label]) => `<option value="${id}" ${theme === id ? "selected" : ""}>${label}</option>`).join("")}</select></label>`;

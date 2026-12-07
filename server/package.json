@@ -8,6 +8,11 @@
   },
   "dependencies": {
     "@edgeone/pages-blob": "^0.0.19",
-    "jose": "6.2.19"
+    "jose": "6.2.19",
+    "jpeg-js": "0.4.4",
+    "pngjs": "7.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

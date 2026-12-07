@@ -1,8 +1,8 @@
 import { getEnv, HEX64_RE, privateJsonResponse, resolveNowMs } from "./http.js";
-import { readObjectBytes } from "./objects.js";
-import { getJson, getPs5Store, resolveStore } from "./store.js";
+import { readCoverImage } from "./coverThumbnail.js";
+import { getPs5Store, resolveStore } from "./store.js";
 import { authenticateViewRequest } from "./viewAuth.js";
-import { accountStore } from "./memberStore.js";
+import { accountStore, isMemberCoverAllowed } from "./memberStore.js";
 import { attachTrophyMetadata } from "./trophies/catalog.js";
 
 const TITLE_ID_RE = /^[A-Za-z0-9_-]{4,32}$/;
@@ -93,12 +93,11 @@ export async function handleViewImg(request, env = {}, store, now = Date.now, ha
   }
   const h = hash.toLowerCase();
   const resolvedStore = resolveStore(store);
-  const icons = await getJson(accountStore(resolvedStore, auth.account), "view/icons.json", null);
-  const allowed = Array.isArray(icons?.hashes) && icons.hashes.includes(h);
-  if (!allowed) {
+  if (!await isMemberCoverAllowed(resolvedStore, auth.account, h, auth.nowMs)) {
     return privateJsonResponse(404, { ok: false, error: "not_found" });
   }
-  const buf = await readObjectBytes(resolvedStore, h);
+  const thumbnail = new URL(request.url).searchParams.get("thumb") === "v1";
+  const buf = await readCoverImage(resolvedStore, h, thumbnail);
   if (!buf) {
     return privateJsonResponse(404, { ok: false, error: "not_found" });
   }
@@ -106,7 +105,9 @@ export async function handleViewImg(request, env = {}, store, now = Date.now, ha
     status: 200,
     headers: {
       "Content-Type": detectImageContentType(buf),
-      "Cache-Control": "private, no-store",
+      // Authorize this immutable artwork for the verified member's app cache.
+      "X-PSStats-Member": auth.account.id,
+      "Cache-Control": "private, max-age=31536000, immutable",
       "Vary": "Cookie",
     },
   });

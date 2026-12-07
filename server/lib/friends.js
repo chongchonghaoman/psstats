@@ -11,7 +11,7 @@ const pairPrefix = (one, two) => "social/pairs/" + [one,two].sort().join("_") + 
 
 // Each round has immutable offer, acceptance and closure markers. A closure wins
 // even if a delayed acceptance arrives after it. New invitations use a new round.
-async function readPair(store, me, peer) {
+export async function readPair(store, me, peer) {
   const prefix = pairPrefix(me,peer);
   const keys = (await listKeys(store,prefix)).sort();
   const last = keys.at(-1);
@@ -31,7 +31,7 @@ function relation(pair, me) {
   return {state:pair.state, requestId:pair.state === "none" ? (pair.round+1) + "." + me : pair.requestId};
 }
 
-async function listFriends(store, me) {
+export async function listFriends(store, me) {
   const prefix = indexPrefix(me);
   const ids = (await listKeys(store,prefix)).map(key=>key.slice(prefix.length)).filter(id=>playerNumber.test(id) && id !== me);
   const groups = {friends:[], incoming:[], outgoing:[]};

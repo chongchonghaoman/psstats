@@ -1,17 +1,17 @@
 {
   "member.console_app_hint": [
-    "Open PSStats on your PS5, then scan its QR code or enter the pairing code shown on the console.",
-    "Abre PSStats en tu PS5 y escanea su código QR o introduce el código de vinculación que aparece en la consola.",
-    "Abra o PSStats no PS5 e escaneie o QR Code ou insira o código de pareamento exibido no console.",
-    "在 PS5 上打开 PSStats，然后扫描主机显示的二维码，或在本页输入配对码。",
-    "Откройте PSStats на PS5 и отсканируйте QR-код или введите код сопряжения с экрана консоли.",
-    "افتح PSStats على جهاز PS5، ثم امسح رمز QR أو أدخل رمز الإقران الظاهر على جهاز الألعاب.",
-    "PS5'te PSStats'ı açın. Konsolda görünen QR kodunu tarayın veya eşleştirme kodunu girin.",
-    "Buka PSStats di PS5, lalu pindai kode QR atau masukkan kode pemasangan yang ditampilkan di konsol.",
-    "Ouvrez PSStats sur votre PS5, puis scannez le QR code ou saisissez le code d’association affiché sur la console.",
-    "Öffne PSStats auf deiner PS5. Scanne den QR-Code oder gib den Kopplungscode ein, der auf der Konsole angezeigt wird.",
-    "Apri PSStats sulla PS5, quindi scansiona il codice QR o inserisci il codice di abbinamento mostrato sulla console.",
-    "PSStats را در PS5 باز کنید، سپس کد QR را اسکن کنید یا کد جفت‌سازی نمایش‌داده‌شده روی کنسول را وارد کنید."
+    "Load v0.3.0 on the PS5. Scan the TV code on first use. An existing pairing works immediately. For Y2JB startup, put psstats-connect.elf in /data/ps5_autoloader/ and add its filename on a separate line in autoload.txt in the same folder.",
+    "Carga la versión 0.3.0 en la PS5. Escanea el código del televisor solo la primera vez. Se conserva la vinculación anterior. Para el inicio con Y2JB, coloca psstats-connect.elf en /data/ps5_autoloader/ y añade su nombre en una línea de autoload.txt en esa carpeta.",
+    "Carregue a versão 0.3.0 no PS5. Escaneie o código da TV no primeiro uso. O vínculo anterior é mantido. Para iniciar com o Y2JB, coloque psstats-connect.elf em /data/ps5_autoloader/ e acrescente o nome do arquivo em uma linha de autoload.txt nessa pasta.",
+    "在 PS5 上加载 v0.3.0，首次绑定时用手机扫电视上的码，已有绑定直接同步。使用 Y2JB 内置硬盘配置时，把 psstats-connect.elf 放进 /data/ps5_autoloader/，在同目录 autoload.txt 中单独一行写入该文件名。",
+    "Загрузите v0.3.0 на PS5. При первом подключении отсканируйте код с экрана. Существующая привязка сохранится. Для автозапуска через Y2JB поместите psstats-connect.elf в /data/ps5_autoloader/ и добавьте имя файла отдельной строкой в autoload.txt в этой папке.",
+    "شغّل الإصدار 0.3.0 على PS5. امسح الرمز على التلفزيون عند الربط لأول مرة. يبقى الربط السابق صالحًا. للتشغيل مع Y2JB، ضع psstats-connect.elf في /data/ps5_autoloader/ وأضف اسم الملف في سطر مستقل في autoload.txt داخل المجلد نفسه.",
+    "PS5’te v0.3.0 sürümünü yükleyin. İlk eşleştirmede TV’deki kodu tarayın. Mevcut eşleştirme korunur. Y2JB ile otomatik başlatmak için psstats-connect.elf dosyasını /data/ps5_autoloader/ içine koyup adını aynı klasördeki autoload.txt dosyasına ayrı bir satır olarak ekleyin.",
+    "Jalankan v0.3.0 di PS5. Pindai kode TV saat pertama memasangkan perangkat. Koneksi yang sudah ada tetap berlaku. Untuk memulai dengan Y2JB, letakkan psstats-connect.elf di /data/ps5_autoloader/ dan tambahkan nama berkas pada baris tersendiri di autoload.txt dalam folder itu.",
+    "Chargez la v0.3.0 sur la PS5. Scannez le code du téléviseur au premier jumelage. Le jumelage existant est conservé. Pour le démarrage avec Y2JB, placez psstats-connect.elf dans /data/ps5_autoloader/ et ajoutez son nom sur une ligne de autoload.txt dans ce dossier.",
+    "Lade v0.3.0 auf der PS5. Scanne beim ersten Koppeln den Code auf dem Fernseher. Eine bestehende Kopplung bleibt erhalten. Für den Start mit Y2JB lege psstats-connect.elf in /data/ps5_autoloader/ ab und ergänze den Dateinamen in einer eigenen Zeile in der dortigen autoload.txt.",
+    "Carica la v0.3.0 sulla PS5. Scansiona il codice sulla TV al primo abbinamento. Gli abbinamenti esistenti restano validi. Per l’avvio con Y2JB, metti psstats-connect.elf in /data/ps5_autoloader/ e aggiungi il nome del file su una riga di autoload.txt nella stessa cartella.",
+    "نسخهٔ 0.3.0 را روی PS5 اجرا کنید. برای نخستین اتصال کد تلویزیون را اسکن کنید. اتصال قبلی حفظ می‌شود. برای اجرای خودکار با Y2JB فایل psstats-connect.elf را در /data/ps5_autoloader/ قرار دهید و نام آن را در یک سطر جداگانه به autoload.txt در همان پوشه اضافه کنید."
   ],
   "member.product": [
     "PSStats",

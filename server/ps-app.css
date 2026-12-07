@@ -1,4 +1,5 @@
 /* Measurements follow the app content inside the publisher's iPhone frames. */
+/* first-screen:start */
 :root[data-theme="playstation"] {
   --page-width: 590px;
   --gutter: clamp(18px, 6.2vw, 32px);
@@ -11,6 +12,7 @@
   font-family: "SST", "Segoe UI", "Helvetica Neue", Roboto, Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
   overflow-x: clip;
 }
+/* first-screen:end */
 [data-theme="playstation"] .ps-page {
   padding-block: max(23px,env(safe-area-inset-top)) calc(104px + env(safe-area-inset-bottom));
   overflow-x: visible;

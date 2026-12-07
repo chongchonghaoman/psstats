@@ -4,8 +4,11 @@ export const STORE_NAME = "ps5stats";
 export const DEFAULT_QUOTA_BYTES = 900 * 1024 * 1024; // 900 MiB
 export const USAGE_KEY = "stats/usage.json";
 
+let ps5Store;
+
 export function getPs5Store() {
-  return getStore({ name: STORE_NAME, consistency: "strong" });
+  // Each SDK call constructs a client for this deployment's same named store.
+  return ps5Store ??= getStore({ name: STORE_NAME, consistency: "strong" });
 }
 
 export function resolveStore(store) {
