@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { makeLibrary } from "../library.js";
-import { isValidGameId, projectEntry, projectGame } from "./memberProfile.js";
+import { isValidGameId, projectEntry, projectGame, resolveCoverHash } from "./memberProfile.js";
 import { readIdentity } from "./memberIdentity.js";
 import { getJson, listKeys, resolveStore } from "./store.js";
 
 const allowedCoversByStore = new WeakMap();
+const listRowsByStore = new WeakMap();
 const ALLOWLIST_TTL_MS = 10_000;
 const MAX_CACHED_ACCOUNTS = 64;
 
@@ -92,24 +93,61 @@ export async function mergeMemberCovers(store, account, updates) {
   return existing;
 }
 
-async function revisions(store, prefix) {
+async function revisions(store, prefix, includeMerged = false) {
   const keys = await listKeys(store, prefix);
-  return keys.filter(k => k.startsWith(prefix) && /^\d{13}-[a-f0-9]{64}\.json$/.test(k.slice(prefix.length))).sort().reverse();
+  const pattern = includeMerged ? /^\d{13}-[a-f0-9]{64}(?:\.merged)?\.json$/ : /^\d{13}-[a-f0-9]{64}\.json$/;
+  return keys.filter(k => k.startsWith(prefix) && pattern.test(k.slice(prefix.length))).sort().reverse();
 }
-async function readRevision(store, prefix) {
+async function readRevision(store, prefix, listRows) {
   // A concurrent writer can retire a key between listing and reading.
   for (let attempt = 0; attempt < 3; attempt++) {
-    const [key] = await revisions(store, prefix);
+    const [key] = await revisions(store, prefix, !prefix.endsWith("/partial/"));
     if (!key) return null;
-    const data = await store.get(key, {type: "json"});
+    // The key embeds the digest of immutable content. Always list the current
+    // revision, including partial uploads made on a different function instance.
+    const previous = listRows?.get(prefix);
+    if (previous?.key === key) return previous.profile;
+    const stored = await store.get(key, {type: "json"});
+    const data = readArchive(key,stored);
+    if (data && listRows) {
+      const profile = {capturedAt:data.capturedAt, profileName:data.profileName, games:data.games.map(g => projectEntry(g))};
+      listRows.delete(prefix);
+      if (listRows.size >= 32) listRows.delete(listRows.keys().next().value);
+      listRows.set(prefix, {key, profile});
+      return profile;
+    }
     if (data) return data;
   }
   throw new Error("Profile changed during read");
 }
 
-export async function latestProfile(store, account) {
+function readArchive(key,stored) {
+  return key.endsWith(".merged.json") ? stored?.profile : stored;
+}
+
+// Read precisely the immutable heads listed by the writer. Never substitute
+// an empty archive if a concurrent save or a storage error hid one of them.
+export async function readDeviceHistory(store,account,keys) {
+  const prefix=snapshotPrefix(account);
+  const head=keys.find(k=>/^\d{13}-[a-f0-9]{64}(?:\.merged)?\.json$/.test(k.slice(prefix.length)));
+  const delta=keys.find(k=>/^partial\/\d{13}-[a-f0-9]{64}\.json$/.test(k.slice(prefix.length)));
+  const read=k=>k ? store.get(k,{type:"json",consistency:"strong"}) : null;
+  const [saved,partial]=await Promise.all([read(head),read(delta)]);
+  const full=head && readArchive(head,saved);
+  const parent=head?.endsWith(".merged.json") ? saved : null;
+  if ((head && !full?.games) || (delta && !partial?.games) ||
+      (parent && (!parent.marks || typeof parent.binding!=="string"))) throw Error("missing archive");
+  const profile=withPlaytime(full,partial,account,true);
+  return {profile,parent};
+}
+
+export async function latestProfile(store, account, listRows) {
   const prefix = snapshotPrefix(account);
-  const [full, playtime] = await Promise.all([readRevision(store, prefix), readRevision(store, prefix + "partial/")]);
+  const [full, playtime] = await Promise.all([readRevision(store, prefix, listRows), readRevision(store, prefix + "partial/", listRows)]);
+  return withPlaytime(full, playtime, account);
+}
+
+function withPlaytime(full, playtime, account, keepHistory=false) {
   if (!playtime || (full && Date.parse(playtime.capturedAt) <= Date.parse(full.capturedAt))) return full;
   if (!full) return {
     schema: "ps5stats.profile/1", capturedAt: playtime.capturedAt,
@@ -118,8 +156,11 @@ export async function latestProfile(store, account) {
   const byId = new Map(full.games.map(game => [game.titleId, game]));
   for (const game of playtime.games) {
     const previous = byId.get(game.titleId);
-    byId.set(game.titleId, previous ? {...previous, playtimeSec: game.playtimeSec,
-      lastPlayed: game.lastPlayed ?? previous.lastPlayed} : game);
+    const row = previous ? {...previous,
+      playtimeSec: keepHistory ? Math.max(previous.playtimeSec,game.playtimeSec) : game.playtimeSec,
+      lastPlayed: keepHistory && previous.lastPlayed && (!game.lastPlayed || game.lastPlayed < previous.lastPlayed)
+        ? previous.lastPlayed : game.lastPlayed ?? previous.lastPlayed} : game;
+    byId.set(game.titleId, row);
   }
   return {...full, capturedAt: playtime.capturedAt,
     games: [...byId.values()].sort((a, b) => a.titleId.localeCompare(b.titleId))};
@@ -161,7 +202,7 @@ export function compactOverview(full) {
 export function accountStore(store, account) {
   const root = resolveStore(store);
   snapshotPrefix(account);
-  let snapshot, coversPromise, entries;
+  let snapshot, listSnapshot, coversPromise, entries;
   return {
     async get(key) {
       if (key === "view/icons.json") {
@@ -172,15 +213,20 @@ export function accountStore(store, account) {
       const title = /^view\/game\/([A-Za-z0-9_-]{4,32})\.json$/.exec(key);
       const overview = key === "view/overview.json" || key === "view/home.json";
       if (!title && !overview && key !== "view/games.json" && key !== "view/summary.json") return null;
-      snapshot ??= latestProfile(root, account);
+      if (title) snapshot ??= latestProfile(root, account);
+      else if (!listSnapshot) {
+        let rows = listRowsByStore.get(root);
+        if (!rows) listRowsByStore.set(root, rows = new Map());
+        listSnapshot = latestProfile(root, account, rows);
+      }
       coversPromise ??= readMemberCovers(root, account);
-      const [profile, covers, identity] = await Promise.all([snapshot, coversPromise,
+      const [profile, covers, identity] = await Promise.all([title ? snapshot : listSnapshot, coversPromise,
         overview || key === "view/summary.json" ? readIdentity(root, account.loginId) : null]);
       if (title) {
         const game = profile?.games.find(g => g.titleId === title[1]);
         return game ? projectGame(game, covers) : null;
       }
-      entries ??= (profile?.games || []).map(g => projectEntry(g, covers));
+      entries ??= (profile?.games || []).map(g => ({...g, icon:resolveCoverHash(g, covers)}));
       const base = {schema: "ps5stats.view/1", generatedAt: profile?.capturedAt || null};
       if (key === "view/games.json") return {...base, games: entries};
       const lib = makeLibrary(entries);

@@ -69,12 +69,18 @@ self.addEventListener("fetch", event => {
   if (req.mode === "navigate") {
     if (url.search || !documents.has(url.pathname)) return;
     const path = url.pathname === "/index.html" ? "/" : url.pathname;
-    const fresh = publicPage(path);
-    event.waitUntil(fresh.then(async response => {
+    // HTML contributes to the worker fingerprint. A matching installed
+    // document is immutable for this worker; registration handles upgrades.
+    event.respondWith((async () => {
+      const cached = await caches.match(path, {cacheName: CACHE_NAME});
+      if (cached) return cached;
+      const response = await publicPage(path);
       const copy = response.clone();
-      if (await matchesRelease(copy)) await (await caches.open(CACHE_NAME)).put(path, copy);
-    }).catch(() => {}));
-    event.respondWith(caches.match(path, {cacheName: CACHE_NAME}).then(cached => cached || fresh));
+      event.waitUntil((async () => {
+        if (await matchesRelease(copy)) await (await caches.open(CACHE_NAME)).put(path, copy);
+      })().catch(() => {}));
+      return response;
+    })());
     return;
   }
   if (!url.pathname.startsWith(ASSET_ROOT)) {

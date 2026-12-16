@@ -74,6 +74,17 @@
 .sync-actions > .primary {
   margin-top: 0;
 }
+.review-panel h2 {
+  font-size: clamp(22px, 2.1vw, 36px);
+  overflow-wrap: anywhere;
+}
+.review-total {
+  display: block;
+  font-size: clamp(24px, 2.2vw, 42px);
+  font-variant-numeric: tabular-nums;
+  color: var(--blue);
+  margin-bottom: 24px;
+}
 .danger-btn {
   border-color: rgba(255, 118, 118, 0.45);
   color: #ff9f9f;

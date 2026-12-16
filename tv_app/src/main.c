@@ -2,6 +2,7 @@
 #include "collector.h"
 #include "common.h"
 #include "httpd.h"
+#include "play_clock.h"
 #include "tile.h"
 #include "tv_app.h"
 
@@ -60,6 +61,8 @@ int main(void) {
     }
 #else
     g_rt.fw_version = 0x11600005u;
+    const char *test_fw = getenv("PSSTATS_TEST_FW");
+    if (test_fw) g_rt.fw_version = (uint32_t)strtoul(test_fw, NULL, 0);
     g_rt.netctl_rc = 0;
     g_rt.usersvc_rc = 0;
 #endif
@@ -82,16 +85,22 @@ int main(void) {
 
     g_rt.port = listen_port;
     g_rt.listen_fd = listen_fd;
+    if (play_clock_init() < 0) {
+        close(listen_fd);
+        tv_notify("PSStats: Another timer is already running");
+        return 1;
+    }
 
     int trc = tv_install_media_tile(listen_port);
     pthread_mutex_lock(&g_rt.mu);
     g_rt.tile_rc = trc;
     pthread_mutex_unlock(&g_rt.mu);
 
-    (void)collector_collect_profile(&g_rt.snap);
     cloud_sync_init(&g_rt);
     cloud_sync_status_t initial_sync;
-    cloud_sync_get_status(&initial_sync);
+    cloud_sync_lock_state(&initial_sync);
+    int initial_games = g_rt.snap.library_count;
+    pthread_mutex_unlock(&g_rt.mu);
 
     pthread_t http_tid, sync_tid;
     if (pthread_create(&http_tid, NULL, tv_httpd_thread, &g_rt) != 0) {
@@ -109,7 +118,7 @@ int main(void) {
     char toast[256];
     snprintf(toast, sizeof(toast),
              "PSStats v%s: %d games ready (http://%s:%d/)",
-             PSSTATS_TV_VERSION, g_rt.snap.games_count, g_rt.ip, listen_port);
+             PSSTATS_TV_VERSION, initial_games, g_rt.ip, listen_port);
     tv_notify(toast);
 
     if (!initial_sync.linked) {
@@ -127,9 +136,11 @@ int main(void) {
         pthread_mutex_unlock(&g_rt.mu);
     }
 
+    play_clock_run(&g_rt);
     pthread_join(http_tid, NULL);
     cloud_sync_shutdown();
     pthread_join(sync_tid, NULL);
+    play_clock_close();
 
     tv_snapshot_free(&g_rt.snap);
 #ifndef HOST_TEST

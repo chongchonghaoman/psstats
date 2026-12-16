@@ -21,7 +21,7 @@
 
 <p>
   <a href="https://ps.metrolabs.mobi"><img src="https://img.shields.io/badge/PWA-ps.metrolabs.mobi-0A84FF?style=flat-square" alt="Live PWA"></a>
-  <img src="https://img.shields.io/badge/PS5_ELF-v0.3.0-1C2430?style=flat-square" alt="PS5 ELF v0.3.0">
+  <a href="https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.1-rc8"><img src="https://img.shields.io/badge/PS5_ELF-v0.3.1--rc8-1C2430?style=flat-square" alt="PS5 ELF v0.3.1-rc8 prerelease"></a>
   <img src="https://img.shields.io/badge/Themes-Light_%C2%B7_Dark_%C2%B7_PS_App-334155?style=flat-square" alt="3 Themes">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License"></a>
 </p>
@@ -37,6 +37,18 @@
 </div>
 
 ---
+
+## v0.3.1-rc8 prerelease
+
+[Download the RC8 ELF](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.1-rc8/psstats-connect.elf) · [Test package and checksums](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.1-rc8) · [Stable v0.3.0](./server/downloads/psstats-connect.elf)
+
+RC8 checks the system counter for each game. If the counter is missing or stalls, the client can estimate playtime from activity logs and foreground sessions. Closing a game triggers a sync check. Refresh the game on your phone to see the updated total.
+
+When upgrading from RC5, RC6 or RC7, stop the old client and keep the original PS5 user and paired PSStats account. **Replace only the ELF. Keep everything under `/data/ps5stats/` and stay paired.** Older files identify only the console user. The first account linked during the upgrade receives those records.
+
+For example, 10 hours in the cloud plus 2 missed hours on RC6 and 1 hour already synced on RC7 should give 13 hours after recovery. RC8 restores verified gaps automatically. If the records may overlap, open **Review playtime** on the TV and add only the missing part. You can go back and decide later. Deleted records and missing daily breakdowns cannot be reconstructed.
+
+Migration and sync passed isolated tests. Hardware testing across firmware versions is still needed. For self-hosted installations, update the server before loading RC8. See the [sync documentation](./server/README.md#player-sync-and-portable-profiles) and [privacy notice](https://ps.metrolabs.mobi/privacy.html).
 
 ## Walkthrough
 
@@ -73,7 +85,7 @@ From TV QR pairing and phone confirmation to outer-card trophy rows and live the
 ### 1. Three Ways to Connect
 
 1. **TV QR / Code Pairing (Recommended)**
-   - Launch `psstats-connect.elf` on your PS5 (downloadable from **Connect & Import** in the web app or found under `server/downloads/`).
+   - Launch `psstats-connect.elf` on your PS5. The web app and `server/downloads/` provide the stable client. The GitHub prerelease above provides RC8.
    - Your TV displays a QR code and an 8-character pairing code (`10`-minute TTL) pointing to `https://ps.metrolabs.mobi/#/connect/<CODE>`.
    - Scan with your phone or enter the code under **Connect & Import**, confirm binding, and the console immediately pushes your game list, trophies, and missing covers.
 
@@ -89,19 +101,19 @@ From TV QR pairing and phone confirmation to outer-card trophy rows and live the
 flowchart LR
   PS5["PS5 Console<br/>psstats-connect.elf"] -->|"1. POST /api/device/start<br/>QR + 8-char code"| AUTH["Phone Browser / PWA<br/>Scan & /api/device/approve"]
   AUTH -->|"2. /api/device/poll<br/>Issue revocable psd2 token"| PS5
-  PS5 -->|"3. Check SHA-256 every 15 min<br/>Upload diff via /api/device/sync"| API["EdgeOne Cloud Functions"]
+  PS5 -->|"3. RC8 automatic playtime sync<br/>POST /api/device/merge"| API["EdgeOne Cloud Functions"]
   PS5 -->|"4. /api/device/cover/check<br/>Upload missing artwork only"| API
   API -->|"5. Read projection & offline cache"| PWA["iPhone Home-Screen PWA<br/>Light / Dark / PS App"]
 ```
 
-- **Revocable Device Tokens**: Each paired PS5 stores a scoped `psd2.<deviceId>.<mac>` bearer credential that can be checked or revoked anytime from the web profile.
+- **Account ownership** follows the registered PSStats account that approved the pairing. Pairing the same account again preserves its counters. Unlinking revokes the old device credential.
 - **Zero-Redundancy 15-Min Polling**: `tv_app/src/cloud_sync.c` caches the last synced SHA-256 digest (`has_synced_sha`) and skips uploads completely when nothing changed between intervals.
 - **On-Demand Cover Art**: After posting game metadata, the console checks cover hashes against `/api/device/cover/check` and uploads only artwork missing from the server.
 
 ### 3. Reboots, Media Tab Entry & Autoload
 
 - The **PSStats** Media tile opens the local page. Closing that page leaves the background checks running with no session time limit. Open `http://<PS5_LAN_IP>:7788/health` on your LAN to see the version, PID and pairing status. If the port is busy, use the port in the startup notification (7789 or 7790). Open `/quit` to stop the client.
-- To upgrade, replace the old `psstats-connect.elf` with v0.3.0 from the connection page and load it once. Keep `/data/ps5stats/device_<uid>.json`. A paired PS5 user syncs on startup. New users can scan the QR code on the pairing page.
+- A paired PS5 user syncs on startup. New users can scan the QR code on the pairing page. Keep the binding files and all `playclock-*` records. Run only one client version at a time.
 
 **Choose one startup method for your existing jailbreak setup.**
 
@@ -168,17 +180,17 @@ See the [server guide](server/README.md) for deployment and build dependencies.
 <details>
 <summary>Build & Verify the PS5 ELF</summary>
 
-Requires [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk) (`PS5_PAYLOAD_SDK`), a host C compiler, and Python 3:
+The build uses the [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk) (`PS5_PAYLOAD_SDK`), a host C compiler and Python 3. Prepare BearSSL, SQLite and miniz as described in the [build guide](./tv_app/BUILD.md).
 
 ```bash
 # Run host unit tests
 make -C tv_app host-test
 
-# Cross-compile PS5 ELF (writes out/psstats-v0.3.0.elf + .sha256)
+# Cross-compile PS5 ELF (writes out/psstats-v0.3.1-rc8.elf + .sha256)
 make -C tv_app
 
 # Verify built ELF output
-(cd tv_app && sha256sum -c ../out/psstats-v0.3.0.elf.sha256)
+(cd tv_app && sha256sum -c ../out/psstats-v0.3.1-rc8.elf.sha256)
 ```
 
 </details>

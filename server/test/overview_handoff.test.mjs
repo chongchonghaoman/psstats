@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {handleOverview} from "../cloud-functions/api/view/overview.js";
-import {saveProfile} from "../lib/memberStore.js";
+import {saveProfile, savePartial, mergeMemberCovers} from "../lib/memberStore.js";
 import {createSessionToken} from "../lib/viewAuth.js";
 import {FIXED_NOW_MS as now, makeFakeStore, TEST_TOKEN} from "./helpers.mjs";
 
@@ -26,4 +26,16 @@ test("the full-library handoff requires the same verified member and revision, a
   await saveProfile(store,a,{capturedAt:new Date(now).toISOString(),games:games.slice(0,1)},now);
   assert.equal((await (await get(a,"")).json()).games.length,1);
   assert.equal((await (await get(a,query,now+31_000)).json()).games.length,1);
+  const combined = await (await get(a, "?session=1&home=1")).json();
+  assert.deepEqual(combined.session.account, a);
+  assert.ok(combined.session.exp > now / 1000);
+  assert.equal(combined.overview.accountId, a.id);
+  assert.equal((await get(null, "?session=1&home=1")).status, 401);
+  const hash = "e".repeat(64);
+  await mergeMemberCovers(store,a,{[games[0].titleId]:hash});
+  await savePartial(store,a,{capturedAt:new Date(now+1000).toISOString(),games:[{...games[0],playtimeSec:555}]},now);
+  const changed = await (await get(a,"?home=1")).json();
+  assert.equal(changed.games[0].icon, hash);
+  assert.equal(changed.games[0].playtimeSec, 555);
+  assert.notEqual(changed.revision, combined.overview.revision);
 });

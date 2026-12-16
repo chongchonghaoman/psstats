@@ -176,7 +176,6 @@ static int check_post_origin(const char *headers) {
 
 static void handle_api_state(int cfd, tv_runtime_t *rt) {
     cloud_sync_status_t st;
-    cloud_sync_get_status(&st);
 
     json_buf_t jb;
     if (jb_init(&jb, 8192, 2048u * 1024u) != 0) {
@@ -185,7 +184,7 @@ static void handle_api_state(int cfd, tv_runtime_t *rt) {
         return;
     }
 
-    pthread_mutex_lock(&rt->mu);
+    cloud_sync_lock_state(&st);
     const char *prof = (rt->snap.profile_json && rt->snap.profile_len > 0) ? rt->snap.profile_json : "null";
     size_t prof_len = (rt->snap.profile_json && rt->snap.profile_len > 0) ? rt->snap.profile_len : 4;
     const char *art = (rt->snap.artwork_json && rt->snap.artwork_len > 0) ? rt->snap.artwork_json : "{}";
@@ -201,6 +200,11 @@ static void handle_api_state(int cfd, tv_runtime_t *rt) {
 
     jb_puts(&jb, "{\"version\":");
     jb_str(&jb, PSSTATS_TV_VERSION);
+    jb_printf(&jb, ",\"owner\":%u,\"scan\":\"%s\",\"unknownTimes\":%d", st.owner,
+              rt->snap.scan_status ? rt->snap.scan_status : "no_user", rt->snap.unknown_times);
+    jb_printf(&jb, ",\"activity\":\"%s\",\"activityGames\":%d,\"activitySessions\":%d",
+              rt->snap.activity_status ? rt->snap.activity_status : "no_user",
+              rt->snap.activity_games, rt->snap.activity_sessions);
     jb_puts(&jb, ",\"profile\":");
     jb_raw(&jb, prof, prof_len);
     jb_puts(&jb, ",\"artwork\":");
@@ -216,6 +220,10 @@ static void handle_api_state(int cfd, tv_runtime_t *rt) {
     jb_printf(&jb, ",\"expiresIn\":%d,\"lastSyncAt\":%lld,\"lastSyncGames\":%d,\"lastError\":",
               st.expires_in, st.last_sync_at, st.last_sync_games);
     jb_str(&jb, st.last_error);
+    if (st.pending_seconds) {
+        jb_printf(&jb,",\"review\":{\"titleId\":\"%s\",\"ticket\":\"%s\",\"seconds\":%d,\"sending\":%s}",
+            st.pending_id,st.pending_ticket,st.pending_seconds,st.sending_choice ? "true":"false");
+    }
     jb_puts(&jb, "},\"system\":{\"ip\":");
     jb_str(&jb, ip);
     jb_printf(&jb, ",\"port\":%d,\"pid\":%ld,\"fw\":\"0x%08x\"}}", port, pid, fw);
@@ -281,9 +289,12 @@ static void handle_client(int cfd, tv_runtime_t *rt, int *quit) {
             }
         } else if (strcmp(path, "/health") == 0) {
             cloud_sync_status_t st;
-            cloud_sync_get_status(&st);
             char health[1024];
-            pthread_mutex_lock(&rt->mu);
+            cloud_sync_lock_state(&st);
+            const char *scan = rt->snap.scan_status ? rt->snap.scan_status : "no_user";
+            const char *activity = rt->snap.activity_status ? rt->snap.activity_status : "no_user";
+            int recovered = rt->snap.activity_games, sessions = rt->snap.activity_sessions;
+            int library = rt->snap.library_count, unknown = rt->snap.unknown_times;
             int port = rt->port, games = rt->snap.games_count, tgames = rt->snap.trophy_games_count;
             int trc = rt->tile_rc, brc = rt->browser_rc;
             long pid = rt->pid;
@@ -298,9 +309,12 @@ static void handle_client(int cfd, tv_runtime_t *rt, int *quit) {
                 "{\"app\":\"psstats\",\"stage\":2,\"version\":\"%s\","
                 "\"port\":%d,\"ip\":\"%s\",\"pid\":%ld,\"fw\":\"0x%08x\","
                 "\"games\":%d,\"trophy_games\":%d,\"linked\":%s,"
+                "\"owner\":%u,\"scan\":\"%s\",\"library\":%d,\"unknown_times\":%d,\"last_sync\":%lld,"
+                "\"activity\":\"%s\",\"activity_games\":%d,\"activity_sessions\":%d,"
                 "\"tile_rc\":%d,\"browser_rc\":%d,\"uptime_sec\":%lld}\n",
                 PSSTATS_TV_VERSION, port, ip, pid, fw, games, tgames,
-                st.linked ? "true" : "false", trc, brc, up);
+                st.linked ? "true" : "false", st.owner, scan, library, unknown, st.last_sync_at,
+                activity, recovered, sessions, trc, brc, up);
             if (n > 0 && (size_t)n < sizeof(health)) {
                 send_response(cfd, 200, "OK", "application/json; charset=utf-8", health, (size_t)n);
             }
@@ -325,18 +339,42 @@ static void handle_client(int cfd, tv_runtime_t *rt, int *quit) {
     }
 
     if (strcmp(method, "POST") == 0) {
+        /* A stale tab may get a very fast 409. Consume the small action
+           body even if it arrived in a second packet, or closing the socket
+           with unread bytes can reset the response before the TV sees it. */
+        char size_text[24] = {0};
+        const char *end = strstr(req, "\r\n\r\n");
+        if (!end) return;
+        if (find_header_value(req, "Content-Length", size_text, sizeof(size_text)) == 0) {
+            if (!*size_text || strspn(size_text, "0123456789") != strlen(size_text)) return;
+            size_t length = strtoul(size_text, NULL, 10);
+            size_t header = (size_t)(end - req) + 4;
+            if (length > sizeof(req) - header - 1) return;
+            while (total < header + length) {
+                ssize_t n = recv(cfd, req + total, header + length - total, 0);
+                if (n <= 0) return;
+                total += (size_t)n;
+            }
+            req[total] = '\0';
+        }
         if (!check_post_origin(req)) {
             static const char forb[] = "{\"ok\":false,\"error\":\"forbidden\"}\n";
             send_response(cfd, 403, "Forbidden", "application/json; charset=utf-8", forb, sizeof(forb) - 1);
             return;
         }
+        char generation[16] = {0};
+        find_header_value(req, "X-PSStats-Owner", generation, sizeof(generation));
+        unsigned owner = (unsigned)strtoul(generation, NULL, 10);
+        static const char changed[] = "{\"ok\":false,\"error\":\"player_changed\"}\n";
         if (strcmp(path, "/api/pair/start") == 0) {
             char code[16] = {0}, err[160] = {0};
             int exp = 0;
-            if (cloud_sync_start_pairing(code, &exp, err) == 0) {
+            if (cloud_sync_start_pairing(owner, code, &exp, err) == 0) {
                 char resp[256];
                 int n = snprintf(resp, sizeof(resp), "{\"ok\":true,\"code\":\"%s\",\"expiresIn\":%d}\n", code, exp);
                 send_response(cfd, 200, "OK", "application/json; charset=utf-8", resp, (size_t)n);
+            } else if (!strcmp(err, "player_changed")) {
+                send_response(cfd, 409, "Conflict", "application/json; charset=utf-8", changed, sizeof(changed) - 1);
             } else {
                 cJSON *obj = cJSON_CreateObject();
                 cJSON_AddBoolToObject(obj, "ok", 0);
@@ -349,29 +387,31 @@ static void handle_client(int cfd, tv_runtime_t *rt, int *quit) {
                 }
             }
         } else if (strcmp(path, "/api/pair/unlink") == 0) {
-            cloud_sync_unlink();
-            static const char ok[] = "{\"ok\":true}\n";
-            send_response(cfd, 200, "OK", "application/json; charset=utf-8", ok, sizeof(ok) - 1);
-        } else if (strcmp(path, "/api/sync") == 0) {
-            tv_snapshot_t fresh;
-            if (collector_collect_profile(&fresh) == 0) {
-                pthread_mutex_lock(&rt->mu);
-                tv_snapshot_free(&rt->snap);
-                rt->snap = fresh;
-                pthread_mutex_unlock(&rt->mu);
+            if (cloud_sync_unlink(owner) != 0) {
+                send_response(cfd, 409, "Conflict", "application/json; charset=utf-8", changed, sizeof(changed) - 1);
+                return;
             }
-            cloud_sync_trigger_rescan(1);
             static const char ok[] = "{\"ok\":true}\n";
             send_response(cfd, 200, "OK", "application/json; charset=utf-8", ok, sizeof(ok) - 1);
-        } else if (strcmp(path, "/api/rescan") == 0) {
-            tv_snapshot_t fresh;
-            int gcnt = 0;
-            if (collector_collect_profile(&fresh) == 0) {
-                gcnt = fresh.games_count;
-                pthread_mutex_lock(&rt->mu);
-                tv_snapshot_free(&rt->snap);
-                rt->snap = fresh;
-                pthread_mutex_unlock(&rt->mu);
+        } else if (!strcmp(path,"/api/review")) {
+            char ticket[48]={0},sec[24]={0};
+            find_header_value(req,"X-PSStats-Review",ticket,sizeof(ticket));
+            find_header_value(req,"X-PSStats-Seconds",sec,sizeof(sec));
+            if (!sec[0] || strlen(sec)>10 || strspn(sec,"0123456789")!=strlen(sec) ||
+                strtoul(sec,NULL,10)>1000000000u || cloud_sync_confirm(owner,ticket,atoi(sec))) {
+                send_response(cfd,409,"Conflict","application/json; charset=utf-8",changed,sizeof(changed)-1);
+                return;
+            }
+            static const char ok[]="{\"ok\":true}\n";
+            send_response(cfd,200,"OK","application/json; charset=utf-8",ok,sizeof(ok)-1);
+        } else if (!strcmp(path, "/api/sync") || !strcmp(path, "/api/sync/untimed") || !strcmp(path, "/api/rescan")) {
+            /* Old cached TV pages get the same non-destructive merge. */
+            int mode = !strcmp(path, "/api/rescan") ? SCAN_LOCAL : SYNC_NORMAL;
+            int gcnt = cloud_sync_rescan(owner, mode);
+            if (gcnt < 0) {
+                static const char blocked[] = "{\"ok\":false,\"error\":\"scan_or_owner_changed\"}\n";
+                send_response(cfd, 409, "Conflict", "application/json; charset=utf-8", blocked, sizeof(blocked) - 1);
+                return;
             }
             char resp[64];
             int n = snprintf(resp, sizeof(resp), "{\"ok\":true,\"games\":%d}\n", gcnt);

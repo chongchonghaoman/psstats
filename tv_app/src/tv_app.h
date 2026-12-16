@@ -7,8 +7,9 @@
 #include <stdint.h>
 #include <time.h>
 
-#define PSSTATS_TV_VERSION      "0.3.0"
+#define PSSTATS_TV_VERSION      "0.3.1-rc8"
 #define PSSTATS_TV_PORT         7788
+#define TV_MAX_LIBRARY          500
 #define PSSTATS_TILE_ID         "PSST00001"
 #define PSSTATS_TV_DATA_DIR     "/data/ps5stats"
 #define PSSTATS_TV_LOG_PATH     "/data/ps5stats/psstats.log"
@@ -18,12 +19,28 @@ typedef struct tv_snapshot {
     char uid_dec[16];
     char profile_name[128];
     char *profile_json;
+    char *time_fields; /* Support upload only, never serialized into the profile. */
+    char *clock_json; /* Cumulative per-title samples, only for authenticated merge. */
+    char *upgrade_json; /* Frozen pre-upgrade counters, scoped to a registered account. */
     size_t profile_len;
     char *artwork_json;
     size_t artwork_len;
     uint8_t sha256[32];
     int games_count;
     int trophy_games_count;
+    int library_count;
+    int native_column;
+    int zero_times;
+    int glt_positive;
+    int concept_matched;
+    int concept_positive;
+    int access_dates;
+    char date_sources[TV_MAX_LIBRARY + 1];
+    int unknown_times;
+    int activity_games;
+    int activity_sessions;
+    const char *activity_status;
+    const char *scan_status; /* Static diagnostic code, no player identifiers. */
     time_t captured_at;
 } tv_snapshot_t;
 

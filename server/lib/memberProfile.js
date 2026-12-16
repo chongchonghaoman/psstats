@@ -137,7 +137,7 @@ function trophySummary(t) {
     hasPlatinum: t.list.some(r => r.grade === "platinum") || counts.platinum > 0,
     progress: t.total ? Math.round(t.earned * 100 / t.total) : 0};
 }
-function resolveCoverHash(g, covers) {
+export function resolveCoverHash(g, covers) {
   if (!covers || typeof covers !== "object") return null;
   const raw = covers[g.titleId] || (g.npwr ? covers[g.npwr] : null);
   return typeof raw === "string" && /^[a-f0-9]{64}$/i.test(raw) ? raw.toLowerCase() : null;

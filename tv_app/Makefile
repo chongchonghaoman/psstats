@@ -17,6 +17,7 @@ SHA         := $(ELF).sha256
 
 BEARSSL_DIR := ../survey/external/bearssl
 SQLITE_DIR  := ../survey/external/sqlite
+MINIZ_DIR   := ../survey/external/miniz
 CERTS_DIR   := ../survey/certs
 PAYLOAD_SRC := ../payload/src
 CJSON_DIR   := ../companion/vendor/cjson
@@ -25,19 +26,22 @@ TRUST_H     := $(PAYLOAD_SRC)/trust_anchors.h
 ASSETS_H    := $(BUILD_DIR)/tv_assets.h
 CERT_FILES  := $(wildcard $(CERTS_DIR)/*.pem)
 
-SRCS        := src/main.c src/tv_common.c src/collector.c src/cloud_sync.c src/tile.c src/httpd.c
+SRCS        := src/main.c src/tv_common.c src/collector.c src/activity_time.c src/time_fields.c src/play_clock.c src/cloud_sync.c src/cover_sync.c src/cover_image.c src/tile.c src/httpd.c
 OBJS        := $(patsubst src/%.c,$(BUILD_DIR)/%.o,$(SRCS))
 OBJS        += $(BUILD_DIR)/net.o $(BUILD_DIR)/config.o $(BUILD_DIR)/json.o $(BUILD_DIR)/cJSON.o
+OBJS        += $(BUILD_DIR)/miniz.o
 
 BEARSSL_SRCS := $(shell find $(BEARSSL_DIR)/src -name '*.c' | sort)
 BEARSSL_OBJS := $(patsubst $(BEARSSL_DIR)/src/%.c,$(BUILD_DIR)/bearssl/%.o,$(BEARSSL_SRCS))
 SQLITE_O     := $(BUILD_DIR)/sqlite3.o
 
-CFLAGS      := -std=c11 -Wall -Wextra -Werror -O2 -g -Isrc -I$(BUILD_DIR) -I$(PAYLOAD_SRC) -I$(BEARSSL_DIR)/inc -I$(SQLITE_DIR) -I$(CJSON_DIR)
-PAY_CF      := -Wall -Werror -O2 -g -I$(PAYLOAD_SRC) -I$(BEARSSL_DIR)/inc
+DEBUG_MAP   := -fdebug-prefix-map=$(CURDIR)=. -fdebug-prefix-map=$(PS5_PAYLOAD_SDK)=/sdk
+CFLAGS      := -std=c11 -Wall -Wextra -Werror -O2 -g $(DEBUG_MAP) -Isrc -I$(BUILD_DIR) -I$(PAYLOAD_SRC) -I$(BEARSSL_DIR)/inc -I$(SQLITE_DIR) -I$(CJSON_DIR)
+PAY_CF      := -Wall -Werror -O2 -g $(DEBUG_MAP) -I$(PAYLOAD_SRC) -I$(BEARSSL_DIR)/inc
 BEARSSL_CF  := -O2 -w -DBR_USE_UNIX_TIME=1 -DBR_USE_URANDOM=0 -DBR_RDRAND=0 -I$(BEARSSL_DIR)/inc -I$(BEARSSL_DIR)/src
 SQLITE_CF   := -O2 -w -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION \
                -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_OMIT_WAL=0 -DSQLITE_TEMP_STORE=3
+MINIZ_CF    := -I$(MINIZ_DIR) -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_STDIO -DMINIZ_NO_TIME
 
 LDFLAGS     := -lpthread -lSceSystemService -lSceUserService -lSceAppInstUtil -lSceNetCtl -lSceNet -lSceSsl -lSceHttp2 -lSceRandom
 
@@ -48,8 +52,10 @@ all: $(ELF) $(SHA)
 $(OUT_DIR) $(BUILD_DIR):
 	mkdir -p $@
 
+ifneq ($(strip $(CERT_FILES)),)
 $(TRUST_H): $(CERT_FILES) ../tools/gen_trust_anchors.py
 	python3 ../tools/gen_trust_anchors.py $(CERTS_DIR) $(TRUST_H)
+endif
 
 $(ASSETS_H): src/tv_app.h tools/gen_assets.py web/index.html web/tv_extra.css web/screen_tv.js \
              ../companion/display/screen.css ../server/library.js ../server/vendor/qrcode.js \
@@ -58,6 +64,18 @@ $(ASSETS_H): src/tv_app.h tools/gen_assets.py web/index.html web/tv_extra.css we
 
 $(BUILD_DIR)/%.o: src/%.c $(ASSETS_H) $(TRUST_H) | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD_DIR)/cover_image.o: CFLAGS += $(MINIZ_CF)
+$(BUILD_DIR)/cover_image.o: vendor/stb/stb_image.h vendor/stb/stb_image_write.h src/cover_image.h
+$(BUILD_DIR)/cover_sync.o $(BUILD_DIR)/collector.o: src/cover_image.h src/collector.h
+$(BUILD_DIR)/activity_time.o $(BUILD_DIR)/collector.o: src/activity_time.h
+$(BUILD_DIR)/time_fields.o $(BUILD_DIR)/activity_time.o $(BUILD_DIR)/collector.o: src/time_fields.h
+$(BUILD_DIR)/main.o $(BUILD_DIR)/play_clock.o $(BUILD_DIR)/collector.o $(BUILD_DIR)/cloud_sync.o: src/play_clock.h
+$(BUILD_DIR)/play_clock.o $(BUILD_DIR)/time_fields.o: src/activity_time.h
+$(BUILD_DIR)/cloud_sync.o $(BUILD_DIR)/cover_sync.o: src/cover_sync.h
+
+$(BUILD_DIR)/miniz.o: $(MINIZ_DIR)/miniz.c $(MINIZ_DIR)/miniz.h | $(BUILD_DIR)
+	$(CC) -O2 -w $(MINIZ_CF) -c -o $@ $<
 
 $(BUILD_DIR)/net.o: $(PAYLOAD_SRC)/net.c $(TRUST_H) | $(BUILD_DIR)
 	$(CC) $(PAY_CF) -c -o $@ $<

@@ -4,20 +4,24 @@
 (() => {
   const app = document.getElementById("app");
   const template = document.getElementById("guest-shell");
+  let language;
+  try { language = localStorage.getItem("ps5stats.language"); } catch {}
+  if (language && language !== "en" && template.dataset.languages.split(" ").includes(language)) {
+    const url = template.dataset.assets + "locales/" + language + ".json?v=social-1";
+    window.psstatsBootLanguage = {code:language, response:fetch(url).catch(() => null)};
+  }
   if (new URLSearchParams(location.search).get("demo") === "1") return;
   const fromEdge = template.dataset.entry === "guest";
   async function guestHint() {
     try {
-      const response = await fetch("/shell-guest", {credentials: "same-origin", mode: "same-origin"});
-      return response.status === 204 && response.headers.get("X-PSStats-Guest") === "1" &&
+      const response = await fetch("/shell-guest?v=2", {credentials: "same-origin", mode: "same-origin"});
+      return response.ok && response.headers.get("X-PSStats-Guest") === "1" &&
         /(?:^|,\s*)cookie(?:\s*,|$)/i.test(response.headers.get("Vary") || "");
     } catch { return false; }
   }
   function reveal(guest) {
     if (!guest || !app.hasAttribute("data-booting")) return guest;
     // Other modes and saved translations reuse the normal renderer.
-    let language;
-    try { language = localStorage.getItem("ps5stats.language"); } catch {}
     if ((language && language !== "en") || /^#\/?(?:register|(?:login|owner|connect)\/[A-HJ-NP-Z2-9]{8}(?:$|\/))/i.test(location.hash)) return guest;
     app.setAttribute("data-prerendered", "");
     app.replaceChildren(template.content.cloneNode(true));
@@ -42,6 +46,14 @@
     window.psstatsBootMe = fetch("/api/auth/me?session=1", {
       credentials: "same-origin", mode: "same-origin", cache: "no-store"
     }).catch(() => null);
-    window.psstatsGuestShell = guestHint().then(reveal);
+    let coverOwner = "";
+    try { coverOwner = localStorage.getItem("ps5stats.cover-owner.v1") || ""; } catch {}
+    window.psstatsBootWasGuest = coverOwner.startsWith("guest-");
+    if (!window.psstatsBootWasGuest && /^#?\/?(?:play|login|register|owner)?\/?$/.test(location.hash)) {
+      window.psstatsBootHome = fetch("/api/view/overview?home=1", {
+        credentials: "same-origin", mode: "same-origin", cache: "no-store"
+      }).catch(() => null);
+    }
+    if (!/^[a-f0-9]{32}-/.test(coverOwner)) window.psstatsGuestShell = guestHint().then(reveal);
   }
 })();

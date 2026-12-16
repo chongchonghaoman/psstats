@@ -2,7 +2,7 @@ const CACHE_PREFIX = "ps5stats-member-art-v1-";
 const OWNER_KEY = "ps5stats.cover-owner.v1";
 const MEMORY_ITEMS = 96, MEMORY_BYTES = 16 * 1024 * 1024, DISK_ITEMS = 160;
 const selector = "img[data-private-src]";
-const ownCover = /^\.\/api\/view\/img\/[a-f0-9]{64}(?:\?thumb=v1)?$/i;
+const ownCover = /^(\.\/api\/view\/img\/[a-f0-9]{64})(?:\?thumb=v1)?$/i;
 
 // The marker identifies the currently verified cache. It cannot authorize a
 // read: each new document must first supply the member returned by /auth/me.
@@ -133,6 +133,25 @@ export function privateImages(container, retained = () => false) {
     return readOrFetch();
   }
 
+  // Fetch failures and browser decode errors follow the same path. Only a
+  // thumbnail has a different original URL, so this can retry at most once.
+  function handleError(img) {
+    const item = tracked.get(img);
+    if (!item || !current(scope) || !(container.contains(img) || item.own && retained(img))) return true;
+    if (!item.own) return false;
+    const key = img.dataset.privateSrc;
+    const original = ownCover.exec(key)?.[1];
+    release(img, item);
+    if (!original || original === key) {
+      // Do not let prepare() replace a public fallback on a retained panel.
+      delete img.dataset.privateSrc;
+      return false;
+    }
+    img.dataset.privateSrc = original;
+    tracked.set(img, {own:true});
+    load(img);
+    return true;
+  }
   function load(img) {
     const item = tracked.get(img), owner = scope;
     if (!item || item.entry || !current(owner)) return;
@@ -162,7 +181,7 @@ export function privateImages(container, retained = () => false) {
     entry.ready.then(() => {
       if (current(owner) && tracked.get(img) === item && (container.contains(img) || item.own && retained(img))) img.src = entry.url;
     }, () => {
-      if (current(owner) && tracked.get(img) === item && container.contains(img)) img.dispatchEvent(new Event("error"));
+      if (current(owner) && tracked.get(img) === item && !handleError(img)) img.dispatchEvent(new Event("error"));
     });
   }
   function track(img) {
@@ -209,9 +228,20 @@ export function privateImages(container, retained = () => false) {
       }
       // Genuine network misses remain lazy. Never wait for a download to
       // switch tabs; only local, already-authorized bytes gate presentation.
-      if (!entry?.url || !retained(nodes[0])) return;
+      if (!retained(nodes[0])) return;
+      if (!entry?.url) {
+        // Start the hero's miss while its panel is staged, ahead of the
+        // noncritical icons and social feed. Never await network here.
+        const eager = nodes.find(img => img.loading === "eager" && !tracked.has(img));
+        if (eager) {
+          tracked.set(eager, {own:true});
+          load(eager);
+        }
+        return;
+      }
       await Promise.all(nodes.map(async img => {
         let item = tracked.get(img);
+        if (item?.entry === entry && img.getAttribute("src") === entry.url && img.complete && img.naturalWidth) return;
         if (!item) tracked.set(img, item = {own:true});
         if (!item.entry) {
           viewport?.unobserve(img);
@@ -225,7 +255,7 @@ export function privateImages(container, retained = () => false) {
     }));
   }
   return {
-    prepare, sweep,
+    prepare, sweep, handleError,
     setAccount(account, verified = () => true) {
       if (account?.kind !== "member" || !/^[0-9a-f]{32}$/.test(account.id)) { reset(); return; }
       if (current(scope) && scope.id === account.id) return;

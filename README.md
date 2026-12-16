@@ -21,7 +21,7 @@
 
 <p>
   <a href="https://ps.metrolabs.mobi"><img src="https://img.shields.io/badge/PWA-ps.metrolabs.mobi-0A84FF?style=flat-square" alt="Live PWA"></a>
-  <img src="https://img.shields.io/badge/PS5_ELF-v0.3.0-1C2430?style=flat-square" alt="PS5 ELF v0.3.0">
+  <a href="https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.1-rc8"><img src="https://img.shields.io/badge/PS5_ELF-v0.3.1--rc8-1C2430?style=flat-square" alt="PS5 ELF v0.3.1-rc8 测试版"></a>
   <img src="https://img.shields.io/badge/Themes-Light_%C2%B7_Dark_%C2%B7_PS_App-334155?style=flat-square" alt="3 Themes">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License"></a>
 </p>
@@ -37,6 +37,18 @@
 </div>
 
 ---
+
+## v0.3.1-rc8 测试版
+
+[下载 RC8 ELF](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.1-rc8/psstats-connect.elf) · [测试包与校验文件](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.1-rc8) · [稳定版 v0.3.0](./server/downloads/psstats-connect.elf)
+
+RC8 按每款游戏的实际记录判断是否需要前台计时。系统时长缺失或长时间不更新时，插件会结合活动日志与前台时间估算。关闭游戏后会自动检查同步，刷新手机游戏详情即可查看总时长。
+
+从 RC5、RC6 或 RC7 升级时，请先停掉旧版，沿用原来的 PS5 本机用户与 PSStats 注册账号。**只替换 ELF，保留整个 `/data/ps5stats/` 目录，无需解绑。** 旧版文件只有本机用户标识，第一次升级时绑定的账号会接收这些记录。
+
+例如，云端有 10 小时，RC6 漏记了 2 小时，RC7 又同步了 1 小时，补齐后应为 13 小时。能确认缺失的部分会自动补回。无法判断是否重叠时，在电视端选择「核对旧时长」，只补未计入的部分。拿不准可以先返回。已丢失的记录和缺少依据的每日明细无法还原。
+
+已通过隔离环境的升级和同步测试，仍需不同固件的真机验证。自建服务请先更新服务端，再加载 RC8。详情见[同步接口说明](./server/README.md#player-sync-and-portable-profiles)与[隐私说明](https://ps.metrolabs.mobi/privacy.html)。
 
 ## 操作流程演示
 
@@ -73,7 +85,7 @@
 ### 1. 三种连接方式
 
 1. **PS5 电视端扫码配对（推荐）**
-   - 在 PS5 上运行内置的 `psstats-connect.elf`（可在网页「连接与导入」页面或仓库 `server/downloads/` 获取）。
+   - 在 PS5 上运行 `psstats-connect.elf`。网页「连接与导入」和仓库 `server/downloads/` 提供稳定版，测试版从上方的 GitHub 预发布页面下载。
    - 电视屏幕展示 `https://ps.metrolabs.mobi/#/connect/<CODE>` 二维码与 8 位短码（有效期 `10` 分钟）。
    - 手机登录后扫码或输入短码并点击「确认连接这台 PS5」，主机随即将游戏时长、奖杯记录与缺失封面同步至你的账号。
 
@@ -89,20 +101,20 @@
 flowchart LR
   PS5["PS5 主机<br/>psstats-connect.elf"] -->|"1. POST /api/device/start<br/>生成二维码与 8 位短码"| AUTH["手机浏览器 / PWA<br/>扫码并 /api/device/approve"]
   AUTH -->|"2. /api/device/poll<br/>签发可吊销 psd2 令牌"| PS5
-  PS5 -->|"3. 每 15 分钟检查 SHA-256<br/>有变更才 POST /api/device/sync"| API["EdgeOne 云函数 & 存储"]
+  PS5 -->|"3. RC8 自动检查与合并<br/>POST /api/device/merge"| API["EdgeOne 云函数 & 存储"]
   PS5 -->|"4. POST /api/device/cover/check<br/>仅上传缺失游戏封面"| API
   API -->|"5. 实时投影 & 离线缓存"| PWA["iPhone 主屏幕 PWA<br/>白天 / 黑夜 / PS App"]
 ```
 
 - **单向保护**：主机仅作为权威数据源上传游玩时长、奖杯与游戏列表，不会从云端下载写回存档或系统库。
-- **可吊销设备凭证**：每台配对成功的 PS5 持有独立的 `psd2.<deviceId>.<mac>` Bearer 令牌，可在网页端查看绑定状态或随时解绑。
+- **账号归属**由配对时确认的 PSStats 注册账号决定。重新配对同一账号可以继续累计。网页端解绑后，原设备凭证失效。
 - **增量去重**：C 端同步模块 (`tv_app/src/cloud_sync.c`) 缓存上次成功上传的 SHA-256；轮询周期内游玩数据未变化时不发起完整上传，减少主机功耗与网络开销。
 - **按需传图**：同步完游戏列表后，主机先批量提交本地封面哈希列表至 `/api/device/cover/check`，服务器返回缺失项后再上传对应封面资源。
 
 ### 3. 软破重启、入口位置与自启
 
 - 媒体栏的 `PSStats` 图标打开本机页面。插件不设运行时限，关闭页面后仍会检查更新。同一局域网也可访问 `http://<PS5局域网IP>:7788/health` 查看版本、PID 和绑定状态。端口占用时用启动通知中的端口（7789 或 7790）。访问 `/quit` 可停止插件。
-- 升级时用连接页的 v0.3.0 替换旧 `psstats-connect.elf`，加载一次即可。请保留 `/data/ps5stats/device_<uid>.json`。同一 PS5 用户已绑定时会直接同步，首次使用的用户才需打开配对页扫码。
+- 已绑定的用户启动后会直接同步。首次使用时请打开配对页扫码。请保留设备绑定文件和所有 `playclock-*` 计时文件，避免同时运行多个版本。
 
 **越狱后自动加载**（选一种，避免重复加载）：
 
@@ -169,17 +181,17 @@ node tools/build_public.mjs
 <details>
 <summary>编译与验证 PS5 原生 ELF</summary>
 
-依赖 [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk)（需设置 `PS5_PAYLOAD_SDK` 环境变量）以及主机 C 编译器与 Python 3：
+依赖 [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk)（需设置 `PS5_PAYLOAD_SDK` 环境变量）、主机 C 编译器和 Python 3。首次编译请按[构建依赖说明](./tv_app/BUILD.md)准备 BearSSL、SQLite 和 miniz。
 
 ```bash
 # 运行主机端单元测试
 make -C tv_app host-test
 
-# 交叉编译 PS5 ELF（输出 out/psstats-v0.3.0.elf 与 .sha256）
+# 交叉编译 PS5 ELF（输出 out/psstats-v0.3.1-rc8.elf 与 .sha256）
 make -C tv_app
 
 # 构建完成后校验产物
-(cd tv_app && sha256sum -c ../out/psstats-v0.3.0.elf.sha256)
+(cd tv_app && sha256sum -c ../out/psstats-v0.3.1-rc8.elf.sha256)
 ```
 
 </details>

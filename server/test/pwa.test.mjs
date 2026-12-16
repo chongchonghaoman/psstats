@@ -23,6 +23,13 @@ test("edge first-screen selection preserves subresources under a prefix matcher"
   assert.equal(route("/", "", "cross-site"), "pass");
   assert.equal(route("/shell-guest").headers.get("Vary"), "Cookie");
   assert.equal(route("/shell-guest", "ps5s=session").headers.get("X-PSStats-Guest"), "0");
+  const guest = route("/shell-guest?v=2");
+  assert.equal(guest.status, 200);
+  assert.equal(guest.headers.get("Vary"), "Cookie");
+  assert.equal(guest.headers.get("X-PSStats-Guest"), "1");
+  const member = route("/shell-guest?v=2", "ps5s=session");
+  assert.equal(member.headers.get("X-PSStats-Guest"), "0");
+  assert.equal(member.headers.get("Cache-Control"), "private, no-store");
 });
 
 test("PWA static files, manifest, sw.js, and PNG icons are valid", () => {
@@ -98,7 +105,7 @@ test("every interface language has the same messages and parameters", () => {
   }
 });
 
-test("worker serves the shell before revalidation and caches only requested public assets", async () => {
+test("worker reuses its fingerprinted shell and admits only public documents and assets on a miss", async () => {
   const origin = "https://example.test";
   const prefix = "/assets/test-release/";
   const cached = new Map([["/", new Response("cached shell")]]);
@@ -119,21 +126,24 @@ test("worker serves the shell before revalidation and caches only requested publ
     events.fetch({request, respondWith(promise) { response = promise; }, waitUntil(promise) { work.push(promise); }});
     return {response, work};
   }
-  let resolve;
-  network = new Promise(done => { resolve = done; });
   const navigation = dispatch("/", "navigate");
   assert.equal(await (await navigation.response).text(), "cached shell");
-  resolve(new Response(prefix + " updated html", {headers: {"Content-Type": "text/html"}}));
-  await Promise.all(navigation.work);
+  assert.equal(fetches, 0);
+  cached.delete("/");
+  network = Promise.resolve(new Response(prefix + " updated html", {headers: {"Content-Type": "text/html"}}));
+  const miss = dispatch("/", "navigate");
+  await miss.response;
+  await Promise.all(miss.work);
   assert.equal(await (await cache.match("/")).text(), prefix + " updated html");
   for (const response of [
     new Response("/assets/another-build/app.js", {headers: {"Content-Type":"text/html"}}),
     new Response(prefix + " cookie-specific", {headers: {"Content-Type":"text/html", Vary:"Cookie"}})
   ]) {
     network = Promise.resolve(response);
-    const update = dispatch("/", "navigate");
+    const update = dispatch("/about.html", "navigate");
     await update.response;
     await Promise.all(update.work);
+    assert.equal(await cache.match("/about.html"), undefined);
     assert.equal(await (await cache.match("/")).text(), prefix + " updated html");
   }
   for (const path of [prefix + "locales/zh-CN.json", prefix + "icons/psapp/gold.svg"]) {

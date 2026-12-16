@@ -26,6 +26,10 @@
     <p>The token, email address and photo Google may return are discarded after the sign-in request. We use Google identity data only to sign you in and identify your profile. Your playing time and trophies stay with the app when you sign in.</p>
     <h2>Your player account and game data</h2>
     <p>Direct registration stores a username, player ID and salted password hash. When you import a profile file or approve a device connection, the app stores your current game list, playtime and trophy progress under your player ID. Tencent EdgeOne processes requests and hosts these records for MetroLabs. The app uses your connection address to limit repeated sign-in attempts.</p>
+    <h2>Sync diagnostics</h2>
+    <p>To investigate missing games and playtime, administrators can check the latest sync report and the latest paused scan for a linked account. Supported clients report the app and system versions, scan status, counts of games and sessions, and whether the system provides a playtime field. A successful sync also records how each game's playtime and date were obtained and whether the server adjusted the scan time. A paused scan normally sends only the summary. New reports replace earlier ones of the same kind.</p>
+    <p>From RC7, a linked console automatically syncs game totals and cumulative foreground seconds to the registered PSStats account that approved the pairing. The first sync keeps the higher total for each game. From RC8, the console also sends the pre-upgrade counters and a pseudonymous identifier for its local time records. We compare these with past syncs to restore verified missing time. When overlap is uncertain, you can review each game on the console and choose how much to add. We keep counters, one-way pairing references and review results with the private archive to avoid repeat credits. They are excluded from phone views and exported profiles. Unlinking stops automatic sync.</p>
+    <p>On system versions 1.x through 6.x, RC4 and later test clients also send playtime field names and types, per-game numbers and dates, session estimates, counts of activity fields and a library fingerprint for matching against your existing games. They send these diagnostics even when profile sync is paused. Only administrators can review the two latest distinct samples. The reports exclude raw activity logs, console user IDs and local network addresses. Unlinking stops further reports.</p>
     <h2>Friends</h2>
     <p>Other signed-in players can find your player name and number using an exact search. PSStats stores friend requests and accepted friendships so both players can manage them. Your games, playtime and trophies stay in your own account.</p>
     <h2>Cookies and retention</h2>
@@ -37,6 +41,9 @@
       <p>其他已登录玩家可以通过完整玩家名或玩家编号找到你。PSStats 保存好友请求和已接受的好友关系，供双方管理。游戏清单、游玩时长和奖杯仅在你自己的账号中显示。</p>
       <p>MetroLabs 运营本应用，腾讯云 EdgeOne 提供托管和存储。用 Google 登录时，Google 负责选取账号；本站验证身份凭证，根据账号标识生成玩家编号，并在可用时保存名字。凭证、邮箱和头像不写入玩家档案。登录不会把游戏时长或奖杯发送给 Google。</p>
       <p>直接注册使用用户名和经过加盐哈希处理的密码。主动导入或同步的游戏、时长和奖杯按玩家编号存储。登录记录会使用连接地址限制连续尝试。登录 Cookie 最长 30 天，Google 登录校验 Cookie 最长 15 分钟并在成功后清除。语言和外观选择保存在浏览器里。</p>
+      <p>为排查游戏或时长缺失，管理员可查看已绑定账号最近一次同步诊断和最近一次暂停同步的扫描摘要。支持诊断的客户端会报告软件与系统版本、扫描状态、游戏和游玩场次数量、系统是否提供时长字段。同步成功时还会记录每款游戏的时长和日期来源，以及服务器是否校正了扫描时间。暂停同步时通常只发送摘要。同类新记录会覆盖旧记录。</p>
+      <p>从 RC7 起，主机会把每款游戏的总时长和累计前台秒数自动同步到确认绑定的 PSStats 注册账号。首次同步逐款保留较大的总时长。从 RC8 起，主机还会发送升级前的计数和本机计时记录的化名标识。系统会对照历史同步记录，自动补回确认漏记的时长。无法判断是否重叠时，你可以在电视端逐款核对并选择补记多少。为避免重复计时，私人档案会保存计数、经单向哈希处理的绑定标识和核对结果。手机页面和导出的档案不包含这些数据。解除绑定后停止自动同步。</p>
+      <p>系统版本为 1.x 至 6.x 时，RC4 及后续测试版还会发送时长相关字段名和类型、各款游戏的数值和日期、游玩场次与估算秒数、活动字段出现次数，以及用于匹配已有游戏的游戏库指纹。即使档案同步暂停，也会发送这些诊断。仅管理员可查看最近两份不同的样本。诊断不含原始活动日志、主机用户编号或内网地址。解除绑定后停止上报。</p>
       <p>退出后游戏档案会保留。在连接页面可以导出档案、解除设备绑定。需要删除账号及档案时，请通过下方联系方式提供玩家编号，并自行保管密码和配对码。</p>
     </details>
     <footer><a href="https://metrolabs.mobi/#/?to=contact">Contact MetroLabs</a></footer>

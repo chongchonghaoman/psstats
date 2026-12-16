@@ -1,0 +1,6 @@
+# Keep shell entry points usable when a Windows checkout is built in WSL.
+*.sh text eol=lf
+tv_app/Makefile text eol=lf
+tv_app/web/* text eol=lf
+tv_app/vendor/stb/* text eol=lf
+*.elf binary

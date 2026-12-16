@@ -6,7 +6,10 @@ export function middleware({request, next, rewrite}) {
   if (!["/", "/index.html", "/first-visit.html", "/shell-guest"].includes(url.pathname)) return next();
   const hasSession = /(?:^|;\s*)ps5s=([^;]+)/.test(request.headers.get("Cookie") || "");
   if (url.pathname === "/shell-guest") {
-    return new Response(null, {status: 204, headers: {
+    // Give WebKit's disk HTTP cache a representation with a body. Keep the
+    // original 204 contract for documents still running an older build.
+    const body = url.searchParams.get("v") === "2";
+    return new Response(body ? (hasSession ? "0" : "1") : null, {status: body ? 200 : 204, headers: {
       "X-PSStats-Guest": hasSession ? "0" : "1",
       "Cache-Control": hasSession ? "private, no-store" : "private, max-age=300, must-revalidate",
       "Vary": "Cookie"

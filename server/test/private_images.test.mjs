@@ -171,3 +171,70 @@ test("a detached cached cover stays bound and a new panel waits only for locally
   site.notify();
   assert.equal(original.src, undefined);
 });
+
+test("failed own thumbnails share one same-hash original and reuse it for detail", async () => {
+  const thumb = cover + "?thumb=v1", requests = [];
+  const site = browser(async key => {
+    requests.push(key);
+    return key === thumb ? new Response(null, {status:503}) : image(alice.id);
+  });
+  const tab = site.tab();
+  tab.manager.setAccount(alice); tab.manager.start();
+  const [first, second] = tab.render(thumb, thumb);
+  await waitFor(() => first.src || first.error);
+  assert.deepEqual(requests, [thumb, cover]);
+  assert.equal(first.dataset.privateSrc, cover);
+  assert.ok(first.src?.startsWith("blob:"));
+  assert.equal(second.src, first.src);
+  const original = first.src;
+  assert.equal(tab.render(cover)[0].src, original);
+  const keys = await [...site.buckets.values()][0].keys();
+  assert.deepEqual(keys.map(key => key.url), [new URL(cover, baseURI).href]);
+  tab.manager.clear();
+});
+
+test("an unavailable or unauthorized original stops the retry and friend thumbnails never use it", async () => {
+  const thumb = cover + "?thumb=v1", other = friend + "&thumb=v1", requests = [];
+  const site = browser(async key => {
+    requests.push(key);
+    return key === cover ? image(bob.id) : new Response(null, {status:404});
+  });
+  const tab = site.tab();
+  tab.manager.setAccount(alice); tab.manager.start();
+  const [missing] = tab.render(thumb);
+  await waitFor(() => missing.error);
+  assert.equal(missing.src, undefined);
+  assert.deepEqual(requests, [thumb, cover]);
+  const [denied] = tab.render(other);
+  await waitFor(() => denied.error);
+  assert.deepEqual(requests, [thumb, cover, other]);
+  assert.deepEqual(await [...site.buckets.values()][0].keys(), []);
+  tab.manager.clear();
+});
+
+test("a retained panel can recover while detached, but switching accounts cancels the original", async () => {
+  const thumb = cover + "?thumb=v1", requests = [];
+  let failThumb, finishOriginal;
+  const site = browser((key, {signal}) => new Promise(resolve => {
+    requests.push({key, signal});
+    if (key === thumb) failThumb = resolve;
+    else finishOriginal = resolve;
+  }));
+  const tab = site.tab();
+  tab.manager.setAccount(alice); tab.manager.start();
+  const [pending] = tab.render(thumb);
+  await waitFor(() => failThumb);
+  tab.retained.add(pending);
+  tab.render();
+  failThumb(new Response(null, {status:503}));
+  await waitFor(() => finishOriginal);
+  assert.deepEqual(requests.map(r => r.key), [thumb, cover]);
+  tab.manager.setAccount(bob);
+  assert.equal(requests[1].signal.aborted, true);
+  finishOriginal(image(alice.id));
+  await nextTurn();
+  assert.equal(pending.src, undefined);
+  assert.equal(pending.error, undefined);
+  assert.deepEqual(await [...site.buckets.values()][0].keys(), []);
+  tab.manager.clear();
+});

@@ -47,6 +47,9 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
   let sysInfo = { ip: "", port: 7788, pid: 0, fw: "" };
   let revealed = new Set(), hero, shelf;
   let pollTimer = null;
+  let owner = 0, scan = "", stateRequest = 0, checkingPlayer = false;
+  let activity = "", estimatedGames = 0, unknownTimes = 0;
+  let reviewSeconds = 0, reviewTicket = "", confirmChoice = null;
 
   const t = (key, args = {}) => (packs[lang][key] || packs.en[key] || key)
     .replace(/\{(\w+)\}/g, (_, name) => String(args[name]));
@@ -95,15 +98,18 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     const date = new Date(raw);
     return Number.isNaN(+date) ? "" : date.toLocaleDateString(lang, { year: "numeric", month: "short", day: "numeric" });
   };
-  function duration(value) {
+  function duration(game) {
+    const value = game.playtimeSec;
+    if (value == null) return "—";
+    const prefix = game.playtimeEstimated ? (isZh() ? "约 " : "≈ ") : "";
     const minutes = Math.floor(Math.max(0, value || 0) / 60);
-    if (!minutes && value > 0) return t("ui.underMinute");
+    if (!minutes && value > 0) return prefix + t("ui.underMinute");
     const unit = (n, type) => {
       try { return new Intl.NumberFormat(lang, { style: "unit", unit: type, unitDisplay: "short" }).format(n); }
       catch (e) { return number(n) + (type === "hour" ? " h" : " min"); }
     };
     const hrs = Math.floor(minutes / 60);
-    return [hrs ? unit(hrs, "hour") : "", minutes % 60 || !hrs ? unit(minutes % 60, "minute") : ""].filter(Boolean).join(" ");
+    return prefix + [hrs ? unit(hrs, "hour") : "", minutes % 60 || !hrs ? unit(minutes % 60, "minute") : ""].filter(Boolean).join(" ");
   }
   function artwork(g, cls) {
     const wrapper = node("div", cls);
@@ -153,18 +159,34 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     render("tab-" + next);
   }
   function back() {
+    if (screen === "review") {
+      if (confirmChoice !== null) { confirmChoice = null; render("review-add"); }
+      else { screen = "account"; render("review-open"); }
+      return;
+    }
     if (screen === "languages") { screen = previousScreen; render("language"); }
     else if (screen === "pair" || screen === "account") { screen = "browse"; render("pair"); }
     else if (screen === "detail") { screen = "browse"; render("game-" + selected); }
     else if (tab === "trophies") switchTab("games");
   }
 
-  function apiPost(url, onDone) {
+  function apiPost(url, onDone, review) {
     const xhr = new XMLHttpRequest();
+    const requestedBy = owner;
     xhr.open("POST", url, true);
     xhr.setRequestHeader("Content-Type", "application/json");
+    xhr.setRequestHeader("X-PSStats-Owner", String(requestedBy));
+    if (review) {
+      xhr.setRequestHeader("X-PSStats-Review", review.ticket);
+      xhr.setRequestHeader("X-PSStats-Seconds", String(review.seconds));
+    }
     xhr.onreadystatechange = function () {
       if (xhr.readyState !== 4) return;
+      if (xhr.status === 409 || requestedBy !== owner) {
+        syncInfo.busy = false;
+        fetchState();
+        return;
+      }
       let parsed = null;
       try { parsed = JSON.parse(xhr.responseText); } catch (e) {}
       onDone(xhr.status, parsed);
@@ -173,10 +195,11 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
   }
 
   function fetchState(onDone) {
+    const request = ++stateRequest;
     const xhr = new XMLHttpRequest();
     xhr.open("GET", "/api/state", true);
     xhr.onreadystatechange = function () {
-      if (xhr.readyState !== 4) return;
+      if (xhr.readyState !== 4 || request !== stateRequest) return;
       if (xhr.status === 200) {
         try {
           const data = JSON.parse(xhr.responseText);
@@ -184,6 +207,27 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
         } catch (e) {}
       }
       if (onDone) onDone();
+    };
+    xhr.send();
+  }
+
+  // Poll just the generation, not the entire library. Also check on TV resume.
+  function checkPlayer() {
+    if (checkingPlayer || demo || document.hidden || syncInfo.busy) return;
+    checkingPlayer = true;
+    const xhr = new XMLHttpRequest();
+    xhr.open("GET", "/health", true);
+    xhr.timeout = 6000;
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      checkingPlayer = false;
+      if (xhr.status !== 200 || demo || syncInfo.busy) return;
+      try {
+        const health = JSON.parse(xhr.responseText);
+        if (health.owner !== owner || health.scan !== scan || health.linked !== syncInfo.linked ||
+            (health.activity || "") !== activity || (health.activity_games || 0) !== estimatedGames ||
+            health.last_sync !== syncInfo.lastSyncAt || (syncInfo.review && syncInfo.review.sending)) fetchState();
+      } catch (e) {}
     };
     xhr.send();
   }
@@ -217,6 +261,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
   }
 
   function triggerSyncNow() {
+    if (syncInfo.busy) return;
     syncInfo.busy = true;
     render("account-sync");
     apiPost("/api/sync", () => {
@@ -238,7 +283,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
   function ensurePairingPoll() {
     if (pollTimer) return;
     pollTimer = setInterval(() => {
-      if (!pairing || pairing.expiresAt <= Date.now() || syncInfo.linked) {
+      if (!pairing || pairing.expiresAt <= Date.now()) {
         clearInterval(pollTimer);
         pollTimer = null;
         return;
@@ -249,6 +294,21 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
 
   function applyState(data) {
     if (!data) return;
+    if (owner && data.owner !== owner) {
+      reviewTicket = ""; confirmChoice = null;
+      selected = null;
+      pairing = null;
+      revealed.clear();
+      filter = "all";
+      tab = "games";
+      screen = screen === "pair" || screen === "account" ? "account" : "browse";
+      syncInfo.busy = false;
+    }
+    owner = data.owner;
+    scan = data.scan || "";
+    activity = data.activity || "";
+    estimatedGames = Number(data.activityGames || 0);
+    unknownTimes = Number(data.unknownTimes || 0);
     const prevScreen = screen;
     const prevSelected = selected;
     const prevTab = tab;
@@ -264,8 +324,12 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
         }
         badData = false;
       } catch (e) {
+        library = makeLibrary(); art.clear(); player = "";
         badData = true;
       }
+    } else {
+      library = makeLibrary(); art.clear(); player = ""; selected = null;
+      badData = false;
     }
     if (data.sync) {
       syncInfo = {
@@ -273,17 +337,25 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
         linked: Boolean(data.sync.linked),
         lastSyncAt: Number(data.sync.lastSyncAt || 0),
         lastSyncGames: Number(data.sync.lastSyncGames || 0),
+        review: data.sync.linked && data.sync.review || null,
         lastError: data.sync.lastError || "",
         busy: syncInfo.busy
       };
-      if (data.sync.linked) {
+      const ticket = syncInfo.review && syncInfo.review.ticket || "";
+      if (ticket !== reviewTicket) {
+        reviewTicket = ticket;
+        reviewSeconds = syncInfo.review ? syncInfo.review.seconds : 0;
+        confirmChoice = null;
+      }
+      if (!ticket && screen === "review") screen = "account";
+      if (data.sync.code && data.sync.expiresIn > 0) {
+        pairing = { code: data.sync.code, expiresAt: Date.now() + Number(data.sync.expiresIn) * 1000 };
+        ensurePairingPoll();
+      } else {
         pairing = null;
         if (prevScreen === "pair") {
           screen = "account";
         }
-      } else if (data.sync.code && data.sync.expiresIn > 0) {
-        pairing = { code: data.sync.code, expiresAt: Date.now() + Number(data.sync.expiresIn) * 1000 };
-        ensurePairingPoll();
       }
     }
     if (data.system) {
@@ -293,7 +365,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     if (prevSelected && library.byId.has(prevSelected)) selected = prevSelected;
     if (prevScreen !== "pair" && prevScreen !== "languages") {
       render();
-    } else if (syncInfo.linked && prevScreen === "pair") {
+    } else if (!pairing && prevScreen === "pair") {
       screen = "account";
       render("account-back");
     }
@@ -314,19 +386,19 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     if (player && !demo) {
       const id = node("bdi", "player", player); account.append(id);
     }
-    const pairLabel = syncInfo.linked
+    const pairLabel = syncInfo.review ? (isZh() ? "核对旧时长" : "Review playtime") : syncInfo.linked
       ? (isZh() ? "已连接 · 同步" : t("member.connected"))
       : (pairing && pairing.expiresAt > Date.now()
           ? (isZh() ? "继续扫码配对" : t("member.pair_title"))
           : (isZh() ? "扫码配对 / 登录" : t("member.pair_title")));
     const pairCls = "sync-pill" + (syncInfo.linked ? " linked" : "") + (syncInfo.busy ? " busy" : "");
     account.append(button("pair", pairLabel, () => {
-      if (pairing && pairing.expiresAt > Date.now() && !syncInfo.linked) {
+      if (pairing && pairing.expiresAt > Date.now()) {
         screen = "pair";
         render("pair-back");
       } else {
         screen = "account";
-        render(syncInfo.linked ? "account-sync" : "account-pair");
+        render(syncInfo.review ? "review-open" : syncInfo.linked ? "account-sync" : "account-pair");
       }
     }, pairCls));
     account.append(button("rescan", isZh() ? "刷新数据" : t("ui.refresh"), triggerRescan, "utility"));
@@ -354,7 +426,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
       node("span", "", t(tab === "games" ? "games.recentlyPlayed" : "games.gameTrophiesTitle")));
     const name = node("h1", "", g.name); name.dir = "auto";
     const metrics = node("dl", "metrics");
-    if (!g.trophyOnly) metrics.append(metric(t("ui.playtime"), duration(g.playtimeSec)));
+    if (!g.trophyOnly) metrics.append(metric(t("ui.playtime"), duration(g)));
     if (hasAwards(g)) metrics.append(metric(t("ui.trophies"), fraction(g)));
     const action = button("details", t("games.gameDetails"), () => goDetails(g), "primary");
     action.append(graphic(images.glyphs.right));
@@ -363,10 +435,21 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
       card.setAttribute("aria-pressed", String(card.dataset.title === selected));
     }
   }
+  function scanMessage() {
+    switch (scan) {
+      case "no_user": return isZh() ? "暂时无法确认玩家，请选好 PS5 用户后刷新" : "Select your PS5 user, then refresh.";
+      case "no_user_table": return isZh() ? "找不到当前玩家的游戏库，请启动一款游戏后刷新" : "No library for this player. Start a game and refresh.";
+      case "database_unavailable":
+      case "read_error": return isZh() ? "暂时无法读取本机游戏库，请稍后刷新" : "Could not read the local library. Refresh to retry.";
+      case "empty": return isZh() ? "当前玩家还没有可同步的游戏" : "No games to sync for this player.";
+      default: return "";
+    }
+  }
+
   function browse(main) {
     const games = currentGames();
     if (!games.length) {
-      main.append(node("h1", "blank", t(badData ? "ui.loadError" : tab === "games" ? "games.emptyLibrary" : "ui.noTrophies")));
+      main.append(node("h1", "blank", scanMessage() || t(badData ? "ui.loadError" : tab === "games" ? "games.emptyLibrary" : "ui.noTrophies")));
       return;
     }
     const selection = games.find(g => g.titleId === selected) || games[0];
@@ -381,7 +464,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
       const meta = node("div", "card-copy"), gtitle = node("strong", "", g.name);
       gtitle.dir = "auto";
       meta.append(node("span", "card-platform", g.platform.toUpperCase()), gtitle,
-        node("span", "card-time", tab === "games" ? duration(g.playtimeSec) : fraction(g)));
+        node("span", "card-time", tab === "games" ? duration(g) : fraction(g)));
       card.append(artwork(g, "thumb"), meta);
       card.addEventListener("focus", () => { if (selected !== g.titleId) updateHero(g); });
       shelf.append(card);
@@ -430,7 +513,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     const intro = node("section", "game-intro"), text = node("div", "detail-title");
     const name = node("h1", "", g.name); name.dir = "auto";
     text.append(node("span", "platform", g.platform.toUpperCase()), name);
-    const fields = [!g.trophyOnly && duration(g.playtimeSec), shortDate(g.lastPlayed) && t("games.lastPlayed") + " · " + shortDate(g.lastPlayed)];
+    const fields = [!g.trophyOnly && duration(g), shortDate(g.lastPlayed) && t("games.lastPlayed") + " · " + shortDate(g.lastPlayed)];
     text.append(node("p", "quiet", fields.filter(Boolean).join("   /   ")));
     intro.append(artwork(g, "detail-cover"), text); main.append(previous, intro);
     if (!hasAwards(g)) {
@@ -505,9 +588,21 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     prev.prepend(graphic(images.glyphs.back)); main.append(prev);
     const box = node("section", "sync-panel");
     box.append(node("h1", "", isZh() ? "PSStats 账号与云端同步" : t("member.pair_title")));
-    box.append(node("p", "", syncInfo.linked
+    const untimed = scan === "missing_playtime" || estimatedGames > 0;
+    const activityNote = estimatedGames
+      ? (isZh() ? number(estimatedGames) + " 款游戏按前台计时或活动日志估算，可能不完整。" : "Playtime estimated from foreground time or sessions for " + number(estimatedGames) + " games. ")
+      : activity === "no_user_fields"
+        ? (isZh() ? "活动日志无法区分玩家，已跳过。" : "Skipped activity without player identifiers. ")
+        : "";
+    const missingNote = unknownTimes
+      ? (isZh() ? number(unknownTimes) + " 款时长未知，保留云端已有时长。" : "Saved hours are kept for " + number(unknownTimes) + " games with unknown times. ")
+      : "";
+    const warning = activityNote + missingNote + (syncInfo.linked
+      ? (isZh() ? "游戏结束后自动同步到手机，保留已有记录。" : "Auto-sync keeps your saved progress when you close a game.")
+      : (isZh() ? "绑定后自动同步到手机。" : "Pair to sync automatically."));
+    box.append(node("p", "", scanMessage() || (untimed ? warning : syncInfo.linked
       ? (isZh() ? "当前 PS5 已绑定到你的 ps.metrolabs.mobi 账号，游戏时长与奖杯进度可直接同步到手机与网页端。" : t("tv.synced"))
-      : (isZh() ? "你现在无需登录即可在电视上直接查看本机游戏与奖杯；如需在手机和网页端查看或好友对比，请点下方生成配对码，用手机扫码并在 ps.metrolabs.mobi 登录/注册。" : t("member.pair_intro"))));
+      : (isZh() ? "可直接在电视上查看本机游戏与奖杯。想同步到手机，请用手机扫描下方生成的配对码。" : t("member.pair_intro")))));
 
     const grid = node("dl", "sync-grid");
     const addCard = (k, v) => {
@@ -528,16 +623,71 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     }
 
     const acts = node("div", "sync-actions");
-    if (!syncInfo.linked) {
+    if (!syncInfo.linked && scan !== "no_user") {
       acts.append(button("account-pair", syncInfo.busy ? (isZh() ? "正在获取配对码…" : "...") : (isZh() ? "生成扫码配对码" : t("member.pair_title")), startPairFlow, "primary"));
-    } else {
-      acts.append(button("account-sync", syncInfo.busy ? (isZh() ? "正在同步…" : "...") : (isZh() ? "立即同步到手机" : "Sync Now"), triggerSyncNow, "primary"));
+    } else if (syncInfo.linked) {
+      if (syncInfo.review) acts.append(button("review-open",isZh() ? "核对旧时长" : "Review playtime",()=>{
+        screen = "review"; confirmChoice = null; render("review-back");
+      },"primary"));
+      const syncLabel = isZh() ? "立即同步到手机" : "Sync Now";
+      if (!scanMessage()) acts.append(button("account-sync", syncInfo.busy ? (isZh() ? "正在同步…" : "...") : syncLabel, triggerSyncNow, "primary"));
       acts.append(button("account-pair", isZh() ? "换绑账号" : t("member.switch_player"), startPairFlow, "utility"));
       acts.append(button("account-unlink", isZh() ? "解除绑定" : t("member.unlink"), triggerUnlink, "utility danger-btn"));
     }
     acts.append(button("account-rescan", isZh() ? "重新扫描本机数据" : t("ui.refresh"), triggerRescan, "utility"));
     box.append(acts);
     main.append(box);
+  }
+
+  function reviewDuration(sec) {
+    const h=Math.floor(sec/3600), m=Math.floor(sec/60)%60, s=sec%60;
+    return [h ? h+(isZh() ? " 小时" : " h") : "",m ? m+(isZh() ? " 分钟" : " min") : "",
+      s || !sec ? s+(isZh() ? " 秒" : " s") : ""].filter(Boolean).join(" ");
+  }
+  function reviewView(main) {
+    const r=syncInfo.review;
+    if (!r) { screen="account"; accountView(main); return; }
+    const game=library.byId.get(r.titleId);
+    const panel=node("section","sync-panel review-panel");
+    main.append(button("review-back",isZh() ? "返回" : "Back",back,"back"),panel);
+    panel.append(node("h1","",isZh() ? "核对旧时长" : "Review previous playtime"));
+    panel.append(node("h2","",game ? game.name : r.titleId));
+    const acts=node("div","sync-actions");
+    if (syncInfo.busy || r.sending) {
+      panel.append(node("p","",syncInfo.lastError ? formatSyncError(syncInfo.lastError) :
+        isZh() ? "正在同步，网络恢复后会自动重试。" : "Saving. We will retry if the connection drops."));
+      return;
+    }
+    if (confirmChoice !== null) {
+      const choice=confirmChoice, ticket=r.ticket;
+      panel.append(node("p","",choice ? (isZh() ? "给当前绑定的 PSStats 账号补记 " + reviewDuration(choice) + "。确认后，这款游戏的旧计时将核对完毕。" :
+        "Add " + reviewDuration(choice) + " to your linked PSStats account and finish this review.") :
+        (isZh() ? "这段时间已经计入云端。确认后将保留现有总时长，不再提示这条记录。" : "Keep the existing time and dismiss this entry.")));
+      acts.append(button("review-cancel",isZh() ? "返回核对" : "Go back",back,"utility"));
+      acts.append(button("review-submit",isZh() ? "确认" : "Confirm",()=>{
+        if (syncInfo.busy || ticket!==reviewTicket) return;
+        syncInfo.busy=true; confirmChoice=null; render("review-back");
+        apiPost("/api/review",()=>{syncInfo.busy=false; fetchState();},{ticket,seconds:choice});
+      },"primary"));
+    } else {
+      panel.append(node("p","",isZh() ? "旧版记录中有 " + reviewDuration(r.seconds) + " 无法确认是否同步。只补记尚未计入云端的部分。拿不准时可返回，之后再核对。" :
+        "Up to " + reviewDuration(r.seconds) + " may be missing. Add only time not yet counted. Go back to decide later."));
+      panel.append(node("strong","review-total",(isZh() ? "补记 " : "Add ") + reviewDuration(reviewSeconds)));
+      const adjust=(key,label,by)=>button(key,label,()=>{
+        reviewSeconds=Math.max(0,Math.min(r.seconds,reviewSeconds+by));
+        render(key);
+      },"utility");
+      if (r.seconds>=3600) acts.append(adjust("review-h-minus",isZh() ? "−1 小时" : "−1 h",-3600));
+      if (r.seconds>=60) acts.append(adjust("review-m-minus",isZh() ? "−1 分钟" : "−1 min",-60),
+        adjust("review-m-plus",isZh() ? "+1 分钟" : "+1 min",60));
+      acts.append(adjust("review-s-minus",isZh() ? "−1 秒" : "−1 s",-1),
+        adjust("review-s-plus",isZh() ? "+1 秒" : "+1 s",1));
+      if (r.seconds>=3600) acts.append(adjust("review-h-plus",isZh() ? "+1 小时" : "+1 h",3600));
+      acts.append(button("review-reset",isZh() ? "全部" : "All",()=>{reviewSeconds=r.seconds;render("review-reset");},"utility"));
+      acts.append(button("review-add",isZh() ? "下一步" : "Continue",()=>{confirmChoice=reviewSeconds;render("review-cancel");},"primary"),
+        button("review-skip",isZh() ? "已经算过" : "Already counted",()=>{confirmChoice=0;render("review-cancel");},"utility"));
+    }
+    panel.append(acts);
   }
 
   function render(focusKey) {
@@ -550,6 +700,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     else if (screen === "detail") details(main);
     else if (screen === "languages") chooseLanguage(main);
     else if (screen === "account") accountView(main);
+    else if (screen === "review") reviewView(main);
     else pairView(main);
     if (demo) main.append(node("small", "demo", t("ui.demo")));
     focus(focusKey || (selected ? "game-" + selected : "tab-games"));
@@ -637,6 +788,9 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     render(pairing ? "pair-back" : undefined); return Boolean(pairing);
   }
   window.PSStatsTV = Object.freeze({ setProfile, setPairing, refresh: () => fetchState() });
+  document.addEventListener("visibilitychange", checkPlayer);
+  window.addEventListener("focus", checkPlayer);
+  setInterval(checkPlayer, 3000);
   render();
   fetchState();
   startPad();

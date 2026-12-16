@@ -12,8 +12,16 @@ import { getAccount, normalizeUsername, verifyAccount, usernamePrefix } from "..
 const MAX_LOGIN_BODY = 16 * 1024;
 
 async function accountByName(store, username) {
-  const claims = await listKeys(store, usernamePrefix(username));
+  const prefix = usernamePrefix(username);
+  const claims = await listKeys(store, prefix);
   if (claims.length !== 1) return null;
+  // Registrations index the account number in the key. Verify the reverse
+  // mapping on the actual account and retain compatibility with older rows.
+  const match = /^([A-Z0-9]{16})\.json$/.exec(claims[0].slice(prefix.length));
+  if (match) {
+    const account = await getAccount(store, match[1]);
+    if (typeof account?.username === "string" && usernamePrefix(account.username) === prefix) return account;
+  }
   const claim = await store.get(claims[0], {type: "json"});
   return getAccount(store, claim?.loginId || "");
 }
@@ -57,16 +65,14 @@ export async function handleAuthLogin(request, env = {}, store, now = Date.now, 
   const preCheck = await checkAndRecordLoginFailure(resolvedStore, ip, nowMs, "check", "member");
   if (preCheck.limited) return privateJsonResponse(429, { ok: false, error: "rate_limited" });
   let account = null;
-  if (identity && field !== "loginId") {
-    const candidate = await accountByName(resolvedStore, identity);
-    if (verifyAccount(candidate, password)) account = candidate;
-  }
-  if (identity && field !== "username" && /^[A-Z0-9]{16}$/i.test(identity)) {
-    const candidate = await getAccount(resolvedStore, identity);
-    if (candidate && candidate.id !== account?.id && verifyAccount(candidate, password)) {
-      if (account) return privateJsonResponse(409, {ok:false, error:"choose_identity_kind"});
-      account = candidate;
-    }
+  const [byName, byNumber] = await Promise.all([
+    identity && field !== "loginId" ? accountByName(resolvedStore, identity) : null,
+    identity && field !== "username" && /^[A-Z0-9]{16}$/i.test(identity) ? getAccount(resolvedStore, identity) : null,
+  ]);
+  if (verifyAccount(byName, password)) account = byName;
+  if (byNumber && byNumber.id !== account?.id && verifyAccount(byNumber, password)) {
+    if (account) return privateJsonResponse(409, {ok:false, error:"choose_identity_kind"});
+    account = byNumber;
   }
   if (!account) {
     const failRes = await checkAndRecordLoginFailure(resolvedStore, ip, nowMs, "fail", "member");
@@ -76,7 +82,9 @@ export async function handleAuthLogin(request, env = {}, store, now = Date.now, 
     return privateJsonResponse(401, { ok: false, error: "invalid_credentials" });
   }
 
-  await checkAndRecordLoginFailure(resolvedStore, ip, nowMs, "clear", "member");
+  // With a clean precheck there is nothing to clear. A concurrent failed
+  // attempt after that check should count toward its own window.
+  if (preCheck.count) await checkAndRecordLoginFailure(resolvedStore, ip, nowMs, "clear", "member");
   const member = { kind: "member", id: account.id, username: account.username, loginId: account.loginId };
   const token = createSessionToken(config.secret, nowMs, member);
   return privateJsonResponse(

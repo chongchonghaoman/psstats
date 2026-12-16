@@ -28,7 +28,12 @@ export async function handleOverview(request, env, store, now = Date.now) {
     if (entries.size >= 32) entries.delete(entries.keys().next().value);
     entries.set(auth.account.id,{full, expires:auth.nowMs + handoffMs});
   }
-  return privateJsonResponse(200, result, {"Server-Timing": `projection;dur=${(performance.now() - start).toFixed(1)}`});
+  // The first request after sign-in proves the browser accepted the new
+  // cookie. Its verified identity and expiry can travel with the projection.
+  const body = params.get("session") === "1" ? {
+    session: {account:auth.account, exp:auth.session.exp}, overview:result
+  } : result;
+  return privateJsonResponse(200, body, {"Server-Timing": `projection;dur=${(performance.now() - start).toFixed(1)}`});
 }
 
 export async function onRequest(context) {

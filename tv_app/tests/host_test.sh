@@ -10,8 +10,16 @@ TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
 version=$(awk '/^#define PSSTATS_TV_VERSION / {gsub(/"/,"",$3); print $3}' "$TV_DIR/src/tv_app.h")
+export PSSTATS_TEST_VERSION="$version"
 python3 "$TV_DIR/tools/gen_assets.py" "$REPO_DIR" "$version" "$TMP_DIR/tv_assets.h"
-python3 "$REPO_DIR/tools/gen_trust_anchors.py" "$REPO_DIR/survey/certs" "$REPO_DIR/payload/src/trust_anchors.h"
+if [ -d "$REPO_DIR/survey/certs" ]; then
+    for cert in "$REPO_DIR"/survey/certs/*.pem; do
+        [ -f "$cert" ] || break
+        python3 "$REPO_DIR/tools/gen_trust_anchors.py" "$REPO_DIR/survey/certs" "$REPO_DIR/payload/src/trust_anchors.h"
+        break
+    done
+fi
+test -s "$REPO_DIR/payload/src/trust_anchors.h"
 
 BEARSSL_SRCS="$(find "$REPO_DIR/survey/external/bearssl/src" -name '*.c' | sort)"
 
@@ -20,6 +28,11 @@ mkdir -p "$TMP_DIR/obj"
     -c "$REPO_DIR/survey/external/sqlite/sqlite3.c" -o "$TMP_DIR/obj/sqlite3.o"
 "$HOST_CC" -O2 -w -I"$REPO_DIR/companion/vendor/cjson" \
     -c "$REPO_DIR/companion/vendor/cjson/cJSON.c" -o "$TMP_DIR/obj/cJSON.o"
+MINIZ_DIR="$REPO_DIR/survey/external/miniz"
+"$HOST_CC" -O2 -w -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_STDIO -DMINIZ_NO_TIME \
+    -c "$MINIZ_DIR/miniz.c" -o "$TMP_DIR/obj/miniz.o"
+"$HOST_CC" -std=c11 -Wall -Wextra -Werror -O2 -I"$MINIZ_DIR" -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_STDIO -DMINIZ_NO_TIME \
+    -c "$TV_DIR/src/cover_image.c" -o "$TMP_DIR/obj/cover_image.o"
 
 BEARSSL_OBJS=""
 for s in $BEARSSL_SRCS; do
@@ -51,7 +64,11 @@ C
     "$TV_DIR/src/main.c" \
     "$TV_DIR/src/tv_common.c" \
     "$TV_DIR/src/collector.c" \
+    "$TV_DIR/src/activity_time.c" \
+    "$TV_DIR/src/time_fields.c" \
+    "$TV_DIR/src/play_clock.c" \
     "$TV_DIR/src/cloud_sync.c" \
+    "$TV_DIR/src/cover_sync.c" \
     "$TV_DIR/src/tile.c" \
     "$TV_DIR/src/httpd.c" \
     "$REPO_DIR/payload/src/net.c" \
@@ -59,8 +76,22 @@ C
     "$REPO_DIR/payload/src/json.c" \
     "$TMP_DIR/obj/sqlite3.o" \
     "$TMP_DIR/obj/cJSON.o" \
+    "$TMP_DIR/obj/cover_image.o" "$TMP_DIR/obj/miniz.o" \
     $BEARSSL_OBJS \
     -o "$TMP_DIR/tv-host"
+
+if [ -n "${TV_HOST_OUTPUT:-}" ]; then
+    cp "$TMP_DIR/tv-host" "$TV_HOST_OUTPUT"
+fi
+
+"$HOST_CC" -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -O2 -DHOST_TEST -pthread \
+    -I"$TV_DIR/src" -I"$REPO_DIR/payload/src" -I"$REPO_DIR/survey/external/bearssl/inc" \
+    "$TV_DIR/tests/clock_policy.c" "$TV_DIR/src/tv_common.c" $BEARSSL_OBJS -o "$TMP_DIR/clock-policy"
+PS5STATS_ROOT="$TMP_DIR/policy" "$TMP_DIR/clock-policy"
+PS5STATS_ROOT="$TMP_DIR/policy" "$TMP_DIR/clock-policy" restart
+python3 "$TV_DIR/tests/activity_time.py" "$TMP_DIR/tv-host"
+python3 "$TV_DIR/tests/time_fields.py" "$TMP_DIR/tv-host"
+python3 "$TV_DIR/tests/play_clock.py" "$TMP_DIR/tv-host"
 
 ROOT_DIR="$TMP_DIR/root"
 python3 "$REPO_DIR/tests/make_v1_fixtures.py" "$ROOT_DIR"
@@ -98,7 +129,7 @@ COVERS_DIR="$TMP_DIR/covers"
 mkdir -p "$COVERS_DIR"
 
 python3 - "$MOCK_PORT" "$SYNC_CAPTURE" "$COVERS_DIR" > "$TMP_DIR/mock.log" 2>&1 <<'PY' &
-import hashlib, http.server, json, pathlib, sys
+import hashlib, http.server, json, pathlib, sys, time
 
 port = int(sys.argv[1])
 out_path = pathlib.Path(sys.argv[2])
@@ -125,12 +156,48 @@ class Handler(http.server.BaseHTTPRequestHandler):
             }).encode())
         elif self.path == "/api/device/poll":
             state["polls"] += 1
+            if out_path.with_suffix(".hold").exists():
+                out_path.with_suffix(".polling").touch()
+                for _ in range(100):
+                    if not out_path.with_suffix(".hold").exists():
+                        break
+                    time.sleep(0.05)
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             tok = "psd2." + ("b" * 32) + "." + ("c" * 64)
             self.wfile.write(json.dumps({"ok": True, "token": tok}).encode())
-        elif self.path == "/api/device/sync":
+        elif self.path == "/api/device/diagnostics":
+            assert self.headers.get("Authorization") == "Bearer psd2." + "d"*32 + "." + "e"*64
+            data = json.loads(body)
+            assert len(body) < 512 and set(data) == {
+                "schema", "version", "fw", "scan", "library", "native_column", "activity",
+                "activity_games", "activity_sessions", "unknown_times", "zero_times",
+                "glt_positive", "concept_positive", "concept_matched", "access_dates"}
+            with out_path.with_suffix(".reports").open("ab") as reports:
+                reports.write(body + b"\n")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"ok":true}')
+        elif self.path == "/api/device/merge":
+            assert "clockV1" in json.loads(body)
+            with out_path.with_suffix(".attempts").open("a") as attempts:
+                print(json.loads(body)["profileName"], file=attempts)
+            if self.headers.get("Authorization") == "Bearer psd2." + "d"*32 + "." + "e"*64:
+                data = json.loads(body)
+                measured = int(data["games"][0]["playtimeSec"] is not None)
+                assert data["diagnostics"]["activity_games"] == data["diagnostics"]["activity_sessions"] == measured
+                assert not data["diagnostics"]["native_column"]
+                assert data["diagnostics"]["unknown_times"] == 1-measured
+                with out_path.with_suffix(".reports").open("a") as reports:
+                    print(json.dumps({k:v for k,v in data["diagnostics"].items() if k!="date_sources"}),file=reports)
+                out_path.with_suffix(".bob").write_text(json.dumps(data["games"]))
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"ok":true,"merged":true,"games":1}')
+                return
             assert self.headers.get("Authorization") == "Bearer psd2." + ("b" * 32) + "." + ("c" * 64)
             out_path.write_bytes(body)
             data = json.loads(body.decode("utf-8"))
@@ -140,7 +207,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({"ok": True, "capturedAt": data["capturedAt"], "games": len(data["games"])}).encode())
+            self.wfile.write(json.dumps({"ok": True, "merged":True, "capturedAt": data["capturedAt"], "games": len(data["games"])}).encode())
         elif self.path == "/api/device/cover/check":
             assert self.headers.get("Authorization") == "Bearer psd2." + ("b" * 32) + "." + ("c" * 64)
             req_data = json.loads(body.decode("utf-8"))
@@ -187,7 +254,7 @@ while [ "$i" -lt 40 ]; do
 done
 
 python3 - "$HTTP_PORT" "$ROOT_DIR" "$SYNC_CAPTURE" "$COVERS_DIR" "$REPO_DIR/server/icons/icon-512.png" <<'PY'
-import hashlib, json, pathlib, sqlite3, sys, time, urllib.request
+import hashlib, json, os, pathlib, sqlite3, sys, time, urllib.request, urllib.error
 
 port = int(sys.argv[1])
 root = pathlib.Path(sys.argv[2])
@@ -204,7 +271,8 @@ js = urllib.request.urlopen(f"{base}/app.js", timeout=2).read().decode("utf-8")
 assert 'startDisplay' in js and 'makeLibrary' in js
 
 state = json.loads(urllib.request.urlopen(f"{base}/api/state", timeout=2).read().decode("utf-8"))
-assert state["version"] == "0.3.0"
+assert state["version"] == os.environ["PSSTATS_TEST_VERSION"]
+assert state["scan"] == "ok" and state["unknownTimes"] == 0
 prof = state["profile"]
 assert prof["schema"] == "ps5stats.profile/1"
 assert prof["profileName"] == "JimTest"
@@ -219,7 +287,7 @@ cov = urllib.request.urlopen(f"{base}/api/cover/PPSA21567", timeout=2).read()
 assert cov == (root / "user/appmeta/PPSA21567/icon0.png").read_bytes()
 
 # Start pairing
-req = urllib.request.Request(f"{base}/api/pair/start", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+req = urllib.request.Request(f"{base}/api/pair/start", data=b"{}", headers={"Content-Type": "application/json", "X-PSStats-Owner": str(state["owner"])}, method="POST")
 pair_res = json.loads(urllib.request.urlopen(req, timeout=3).read().decode("utf-8"))
 assert pair_res["ok"] is True and pair_res["code"] == "ABCD2345"
 
@@ -236,6 +304,13 @@ assert st["sync"]["linked"] is True
 assert st["sync"]["lastSyncGames"] >= 1
 synced = json.loads(synced_file.read_text(encoding="utf-8"))
 assert synced["schema"] == "ps5stats.profile/1"
+assert "diagnostics" not in prof and "diagnostics" not in st["profile"]
+report = synced["diagnostics"]
+assert report["schema"] == "psstats.diagnostics/1" and report["version"] == state["version"]
+assert report["native_column"] and report["scan"] == "ok" and report["fw"] == "0x11600005"
+assert report["unknown_times"] == report["activity_games"] == 0
+assert report["concept_positive"] == report["concept_matched"] == -1 and report["glt_positive"] == -1
+assert not synced_file.with_suffix(".reports").exists()
 assert any(g["titleId"] == "PPSA21567" and g["trophies"]["earned"] == 1 for g in synced["games"])
 assert cover_out.is_file() and cover_out.read_bytes() == (root / "user/appmeta/PPSA21567/icon0.png").read_bytes()
 
@@ -262,20 +337,117 @@ uploads = synced_file.with_suffix(".uploads")
 wait_for(lambda: str(original_time + 60) in uploads.read_text().splitlines())
 assert uploads.read_text().splitlines() == [str(original_time), str(original_time + 60)]
 
-# An account switch must not upload the new player's snapshot with the old token.
+# The resident process must not guess a user or borrow a different player's table.
 home_dir = root / "user/home"
 user_dir = home_dir / "1ea2f4d9"
 other_dir = home_dir / "1ea2f4da"
-user_dir.rename(other_dir)
+marker = root / "foreground-user"
+def read_state():
+    return json.load(urllib.request.urlopen(f"{base}/api/state", timeout=3))
+def post(path, owner, expected=200):
+    req = urllib.request.Request(base + path, data=b"{}", headers={"X-PSStats-Owner": str(owner)})
+    try:
+        response = urllib.request.urlopen(req, timeout=4)
+    except urllib.error.HTTPError as e:
+        response = e
+    assert response.status == expected, (path, response.status, expected)
+    return json.load(response)
+def select_user(uid):
+    tmp = marker.with_suffix(".next")
+    tmp.write_text(uid)
+    tmp.replace(marker)
+
+alice = read_state()
+other_dir.mkdir()
+(other_dir / "username.dat").write_bytes(b"Bob")
+ambiguous = read_state()
+assert ambiguous["profile"] is None and ambiguous["scan"] == "no_user"
+assert not ambiguous["sync"]["linked"] and not ambiguous["sync"]["code"]
+assert not post("/api/pair/start", ambiguous["owner"], 409)["ok"]
+assert not post("/api/pair/unlink", alice["owner"], 409)["ok"]
+select_user(other_dir.name)
+other = read_state()
+assert other["profile"]["profileName"] == "Bob" and not other["sync"]["linked"]
+assert other["scan"] == "no_user_table" and not other["profile"]["games"]
+assert not post("/api/sync", alice["owner"], 409)["ok"]
+
+# A 4.xx-style table with no duration must still produce a game. A missing
+# time must not be auto-uploaded to a previously linked phone as zero.
+device_dir = root / "data/ps5stats"
+token_a = device_dir / ("device_" + user_dir.name + ".json")
+token_b = device_dir / ("device_" + other_dir.name + ".json")
+token_b.write_text(json.dumps({"uid": other_dir.name, "token": "psd2." + "d"*32 + "." + "e"*64}))
 with sqlite3.connect(root / "system_data/priv/mms/app.db") as db:
-    db.execute("ALTER TABLE tbl_iconinfo_0513995993 RENAME TO tbl_iconinfo_0513995994")
-    db.execute("UPDATE tbl_iconinfo_0513995994 SET playedTimeOnConsole = 17")
-prior_capture = current_capture()
-wait_for(lambda: current_capture() != prior_capture)
+    db.execute("CREATE TABLE tbl_iconinfo_1EA2F4DA(titleId TEXT, titleName TEXT, gltTotalPlayedTime INT)")
+    db.execute("INSERT INTO tbl_iconinfo_1EA2F4DA VALUES('CUSA12345', 'Second Game', 72000)")
+    db.execute("CREATE TABLE tbl_concepticoninfo_1ea2f4da(primaryTitleId TEXT,totalPlayedTime INT)")
+    db.executemany("INSERT INTO tbl_concepticoninfo_1ea2f4da VALUES (?,?)",
+                   [("CUSA12345", 700),("CUSA12345", 701),("PPSA99999", 300)])
+marker.unlink()
+assert read_state()["scan"] == "no_user"
+select_user(other_dir.name)
+other = read_state()
+assert other["sync"]["linked"]
+assert other["scan"] == "missing_playtime" and other["unknownTimes"] == 1
+assert other["activity"] == "no_user_fields"
+assert [(g["titleId"], g["playtimeSec"]) for g in other["profile"]["games"]] == [("CUSA12345", None)]
+assert not post("/api/pair/unlink", alice["owner"], 409)["ok"]
+assert not post("/api/sync", alice["owner"], 409)["ok"]
+assert token_a.exists() and token_b.exists()
+time.sleep(2.3)
+assert json.loads(synced_file.with_suffix(".bob").read_bytes()) == other["profile"]["games"]
+reports = synced_file.with_suffix(".reports")
+assert len(reports.read_text().splitlines()) == 1
+blocked = json.loads(reports.read_bytes())
+assert blocked["scan"] == "missing_playtime" and blocked["activity"] == "no_user_fields"
+assert not blocked["native_column"] and blocked["unknown_times"] == 1
+assert blocked["glt_positive"] == blocked["concept_positive"] == blocked["concept_matched"] == 1
+assert read_state()["sync"]["lastSyncAt"] > 0
 assert uploads.read_text().splitlines() == [str(original_time), str(original_time + 60)]
-other_dir.rename(user_dir)
-with sqlite3.connect(root / "system_data/priv/mms/app.db") as db:
-    db.execute("ALTER TABLE tbl_iconinfo_0513995994 RENAME TO tbl_iconinfo_0513995993")
+
+# Per-player activity survives the phone hand-off but raw log data never does.
+with sqlite3.connect(root / "system_data/priv/system_logger2/nobackup/database/sl2_log.db") as db:
+    for i in range(4):
+        db.execute(f"ALTER TABLE tbl_log ADD COLUMN user_id{i} INTEGER")
+    log = {"appSessionId":"private-session","appTitleId":"CUSA12345","appCategoryType":"ps4_game",
+           "fgTime":[400, 170],"totalFgTime":570,"sensitive":"never-forward"}
+    db.execute("INSERT INTO tbl_log VALUES(?,?,?,?,?,?,?,?)",
+        ("ApplicationSessionEndBi","2026-11-26T13:48:25.00Z",json.dumps(log),"2000",
+         int(user_dir.name,16),int(other_dir.name,16),255,None))
+assert post("/api/rescan", other["owner"])["ok"]
+other = read_state()
+assert other["scan"] == "estimated_playtime" and other["unknownTimes"] == 0
+assert other["activityGames"] == 1 and other["activitySessions"] == 1
+assert other["profile"]["games"][0]["playtimeSec"] == 170
+assert not post("/api/sync", alice["owner"], 409)["ok"]
+time.sleep(2.3)
+assert len(reports.read_text().splitlines()) == 2
+recovered = json.loads(reports.read_text().splitlines()[-1])
+assert recovered["activity"] == "ok" and recovered["activity_games"] == recovered["activity_sessions"] == 1
+assert recovered["zero_times"] == recovered["unknown_times"] == 0
+for private in ["private-session", "never-forward", "CUSA12345", "Bob", other_dir.name, "psd2."]:
+    assert private not in reports.read_text()
+assert json.loads(synced_file.with_suffix(".bob").read_bytes()) == other["profile"]["games"]
+assert b"private-session" not in synced_file.with_suffix(".bob").read_bytes()
+assert b"never-forward" not in synced_file.with_suffix(".bob").read_bytes()
+assert post("/api/pair/unlink", other["owner"])["ok"]
+assert token_a.exists() and not token_b.exists()
+
+# A poll already in flight must not write its delayed approval after a switch.
+hold = synced_file.with_suffix(".hold")
+hold.touch()
+assert post("/api/pair/start", read_state()["owner"])["ok"]
+wait_for(lambda: synced_file.with_suffix(".polling").exists())
+select_user(user_dir.name)
+returned = read_state()
+assert returned["profile"]["profileName"] == "JimTest"
+assert returned["sync"]["linked"] and not returned["sync"]["code"]
+assert not post("/api/pair/unlink", alice["owner"], 409)["ok"]
+hold.unlink()
+wait_for(lambda: len(uploads.read_text().splitlines()) == 3)
+assert token_a.exists() and not token_b.exists()
+assert synced_file.with_suffix(".attempts").read_text().splitlines() == ["JimTest","JimTest","Bob","Bob","JimTest"]
+assert json.loads(synced_file.read_text())["profileName"] == "JimTest"
 
 # Verify tile files
 tile_dir = root / "user/app/PSST00001/sce_sys"
@@ -285,22 +457,23 @@ assert json.load(urllib.request.urlopen(f"{base}/quit", timeout=2))["ok"]
 PY
 
 wait "$TV_PID"
+printf %s 1ea2f4d9 > "$ROOT_DIR/foreground-user"
 "$TMP_DIR/tv-host" >> "$TMP_DIR/tv.log" 2>&1 &
 TV_PID=$!
 python3 - "$HTTP_PORT" "$SYNC_CAPTURE" <<'PY'
-import json, pathlib, sys, time, urllib.request
+import json, os, pathlib, sys, time, urllib.request
 base = "http://127.0.0.1:" + sys.argv[1]
 uploads = pathlib.Path(sys.argv[2]).with_suffix(".uploads")
 for _ in range(100):
-    if len(uploads.read_text().splitlines()) >= 3:
+    if len(uploads.read_text().splitlines()) >= 4:
         break
     time.sleep(0.1)
-assert len(uploads.read_text().splitlines()) == 3, "saved pairing did not sync at startup"
+assert len(uploads.read_text().splitlines()) == 4, "saved pairing did not sync at startup"
 health = json.load(urllib.request.urlopen(f"{base}/health", timeout=2))
-assert health["linked"] and health["version"] == "0.3.0" and health["browser_rc"] == -1
+assert health["linked"] and health["version"] == os.environ["PSSTATS_TEST_VERSION"] and health["browser_rc"] == -1
 
 # Unlink
-req_u = urllib.request.Request(f"{base}/api/pair/unlink", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+req_u = urllib.request.Request(f"{base}/api/pair/unlink", data=b"{}", headers={"Content-Type": "application/json", "X-PSStats-Owner": str(health["owner"])}, method="POST")
 assert json.loads(urllib.request.urlopen(req_u, timeout=2).read().decode("utf-8"))["ok"] is True
 st2 = json.loads(urllib.request.urlopen(f"{base}/api/state", timeout=2).read().decode("utf-8"))
 assert st2["sync"]["linked"] is False

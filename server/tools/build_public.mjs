@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { build, transform } from "esbuild";
 import { authMarkup } from "../member-ui.js";
+import { languages } from "../i18n.js";
 
 // Only these PWA assets are public. Scheduler configuration belongs to the build and function.
 const assets = ["index.html", "about.html", "privacy.html", "terms.html", "public-info.css", "appearance.js", "app.js", "app.css", "member-ui.js", "member.css", "activity-ui.js", "activity.css",
@@ -84,12 +85,15 @@ function entryImports(output) {
 }
 entryImports("bundle/app.js");
 const critical = [...dependencies].map(file => root + path.basename(file));
+const guestEntry = Object.entries(js.metafile.outputs).find(([, output]) => output.entryPoint === "member-ui.js")[0];
+const guestModule = root + path.basename(guestEntry);
 const moduleHints = critical.map(url => '<link rel="modulepreload" href="' + url + '">').join("\n  ");
 for (const [page, template] of templates) {
   let html = template.replace(/<script src="\.?\/appearance\.js[^"]*"><\/script>/, () => "<script>" + appearance + "</script>");
   if (page === "index.html") {
     html = html.replace(styles, (_, sheet) => sheet === sheets[0] ? '<style>' + inlineStyle + '</style>\n  <link rel="stylesheet" href="' + root + 'app.css" media="print" onload="this.media=\'all\'">' : "");
-    html = html.replace("<!-- build:guest-shell -->", () => '<template id="guest-shell" data-entry="check">' +
+    html = html.replace("<!-- build:guest-shell -->", () => '<template id="guest-shell" data-entry="check" data-assets="' + root +
+      '" data-languages="' + Object.keys(languages).join(" ") + '">' +
       imagePaths(guestMarkup) + '</template><script>' + boot + '</script>');
     html = html.replace("</head>", moduleHints + "\n</head>");
   }
@@ -97,11 +101,12 @@ for (const [page, template] of templates) {
     (_, attr, file) => attr + '="' + root + file + '"');
   await publish(page, html);
   if (page === "index.html") {
-    await publish("first-visit.html", html.replace('data-entry="check"', 'data-entry="guest"'));
+    await publish("first-visit.html", html.replace('data-entry="check"', 'data-entry="guest"')
+      .replace("</head>", '<link rel="modulepreload" href="' + guestModule + '">\n</head>'));
     await publish("shell.html", html);
   }
 }
 await publish("manifest.webmanifest", imagePaths(manifest));
 await publish("sw.js", sw.replaceAll("__RELEASE__", release).replace("/* build:entry-assets */ []",
-  JSON.stringify([root + "app.css", root + "app.js", ...critical])));
+  JSON.stringify([root + "app.css", root + "app.js", ...critical, guestModule])));
 console.log("Published " + root + " with " + (2 + critical.length) + " critical static assets.");

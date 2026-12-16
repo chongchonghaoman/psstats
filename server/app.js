@@ -1,7 +1,6 @@
 import { makeLibrary } from "./library.js";
 import { privateImages } from "./private-images.js";
 import { icon, cup, trophyGrades } from "./icons.js?v=social-1";
-import { mountAuth, mountConnect } from "./member-ui.js?v=gsap-2";
 import { avatarImage } from "./profile-avatar.js?v=profile-1";
 import { t, locale, initLanguage, setLanguage, languagePicker, languageStorageKey, appearancePicker,
   fmtNumber, percent, stamp, duration, formatDate, gradeLabel } from "./i18n.js?v=gsap-1";
@@ -266,13 +265,18 @@ function prefetchOverview(home) {
   return result;
 }
 const initialHome = homeRoute();
-let initialOverview = window.psstatsBootMe && prefetchOverview(initialHome);
+let initialOverview = window.psstatsBootMe && !window.psstatsBootWasGuest ? (initialHome && window.psstatsBootHome ?
+  window.psstatsBootHome.then(readJson) : prefetchOverview(initialHome)) : null;
+initialOverview?.catch(() => {});
+delete window.psstatsBootHome;
 async function bootstrap(firstPaint = false, signedIn = false) {
   const expectMember = signedIn || Boolean(state.account);
   const bootMe = firstPaint && window.psstatsBootMe && (window.psstatsBootAccountChange ?? null) === accountChange() ? window.psstatsBootMe : null;
   delete window.psstatsBootMe;
   const home = bootMe ? initialHome : homeRoute();
-  const prefetched = bootMe ? initialOverview : !isDemo && expectMember ? prefetchOverview(home) : null;
+  const loginOverview = signedIn && !isDemo ?
+    get(overviewUrl(home) + (home ? "&" : "?") + "session=1").catch(() => null) : null;
+  const prefetched = bootMe ? initialOverview : !isDemo && expectMember && !loginOverview ? prefetchOverview(home) : null;
   initialOverview = null;
   clearPrivateState({purge: false});
   const session = state.sessionVersion;
@@ -287,8 +291,9 @@ async function bootstrap(firstPaint = false, signedIn = false) {
     }
   });
   try {
-    const auth = isDemo ? {account: {kind: "demo"}} :
-      bootMe ? await readJson(await bootMe) : await get("./api/auth/me?session=1");
+    const login = loginOverview && await loginOverview;
+    const auth = login?.session || (isDemo ? {account: {kind: "demo"}} :
+      bootMe ? await readJson(await bootMe) : await get("./api/auth/me?session=1"));
     const account = auth.account;
     if (!currentSession(session)) return;
     if (!isDemo && account?.kind !== "member") {
@@ -311,7 +316,7 @@ async function bootstrap(firstPaint = false, signedIn = false) {
       state.phase = "ready";
       render();
     }
-    const changed = await loadOverview(home, prefetched);
+    const changed = await loadOverview(home, login ? Promise.resolve(login.overview || login) : prefetched);
     if (!currentSession(session)) return;
     const painted = state.phase === "ready";
     state.phase = "ready";
@@ -389,20 +394,21 @@ function storeArt(g, wide = false) {
   return !isDemo && slug && artworkNames[slug].test(g.name)
     ? `./icons/games/${slug}${wide ? "-wide" : ""}.webp` : "";
 }
+const validCoverHash = hash => typeof hash === "string" && /^[a-f0-9]{64}$/i.test(hash);
 function art(g, thumbnail) {
   if (isDemo && ["PPSA21567", "PPSA01650", "CUSA08392"].includes(g.titleId))
     return `./dev/sample-view/covers/${g.titleId}.webp`;
-  if (/^[a-f0-9]{64}$/i.test(g.icon || "")) {
+  if (validCoverHash(g.icon)) {
     if (friendCtx) return friendImage(g.icon) + (thumbnail ? "&thumb=v1" : "");
     return `./api/view/img/${encodeURIComponent(g.icon)}${thumbnail ? "?thumb=v1" : ""}`;
   }
-  return storeArt(g) || officialImage(g.iconUrl, g.npwr);
+  return "";
 }
 function cover(g, className = "", priority = false, detail = false) {
-  const url = art(g, !detail);
-  const alternate = storeArt(g);
+  const [url, fallback, official] = new Set([art(g, !detail), storeArt(g), officialImage(g.iconUrl, g.npwr)].filter(Boolean));
+  const alternatives = (fallback ? ` data-fallback="${h(fallback)}"` : "") + (official ? ` data-official="${h(official)}"` : "");
   return `<span class="cover ${className}" aria-hidden="true"><span class="cover-fallback">${icon("play", 30)}</span>${
-    url ? `<img ${imageSource(url)} ${alternate && alternate !== url ? `data-fallback="${h(alternate)}"` : ""} alt="" decoding="async" ${priority ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"'}>` : ""
+    url ? `<img ${imageSource(url)}${alternatives} alt="" decoding="async" ${priority ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"'}>` : ""
   }</span>`;
 }
 function imageSource(url) {
@@ -412,13 +418,19 @@ function imageSource(url) {
   }
   return `src="${h(url)}"`;
 }
-appEl.addEventListener("error", ({target}) => {
-  if (!(target instanceof HTMLImageElement)) return;
-  if (target.dataset.fallback) {
-    target.src = target.dataset.fallback;
-    delete target.dataset.fallback;
-  } else target.hidden = true;
-}, true);
+function imageError({target, currentTarget}) {
+  if (!(target instanceof HTMLImageElement) || currentTarget !== appEl && appEl.contains(target)) return;
+  if (target.dataset.privateSrc && memberImages.handleError(target)) return;
+  for (const key of ["fallback", "official"]) {
+    const next = target.dataset[key];
+    if (!next) continue;
+    delete target.dataset[key];
+    target.src = next;
+    return;
+  }
+  target.hidden = true;
+}
+appEl.addEventListener("error", imageError, true);
 function platform(g) {
   const label = g.platformLabel || (String(g.platform).toLowerCase() === "ps4" ? "PS4" : "PS5");
   if (psTheme() && label === "PS5") return '<span class="platform ps5-badge"><img src="./icons/psapp/ps5.png" alt="PS5"></span>';
@@ -898,7 +910,7 @@ function detailPage(d, g, tab) {
     `<a class="back-link" href="${g.trophyOnly ? "#/trophies" : "#/games"}">${icon("back",18)}${h(g.trophyOnly ? t("ui.trophies") : t("ui.games"))}</a>`;
   const trophyLabel = tr.total ? `${t("ui.trophies")} (${fmtNumber(tr.earned)}/${fmtNumber(tr.total)})` : t("ui.trophies");
   const nav = [["overview",t("games.overview")],["trophies",trophyLabel]];
-  const record = {...g, playtimeSec:d.playtimeSec ?? g.playtimeSec, icon:d.icon || g.icon, trophies:tr};
+  const record = {...g, playtimeSec:d.playtimeSec ?? g.playtimeSec, icon:validCoverHash(d.icon) ? d.icon : g.icon, trophies:tr};
   const banner = psTheme() ? storeArt(g,true) : "";
   return `<div class="game-detail">${back}${banner ? `<img class="ps-game-banner" src="${h(banner)}" alt="">` : ""}
     ${gameCard(record, {detail:true, trophyTab:tab === "trophies"})}
@@ -1113,6 +1125,8 @@ document.addEventListener("visibilitychange", () => {
 async function presentPanel(layout, panel, version) {
   const hash = location.hash;
   pendingPanel = panel;
+  // Staged and retained panels can receive image errors outside appEl.
+  panel.addEventListener("error", imageError, true);
   const ready = [memberImages.prepare(panel)];
   for (const img of panel.querySelectorAll(".cover img[src]:not([data-private-src])")) {
     if (seenPublicCovers.has(img.getAttribute("src"))) {
@@ -1149,13 +1163,24 @@ async function render(editorDraft, navigating = false) {
   disposeProfileEditor = null;
   const version = ++state.renderVersion;
   const r = route();
+  let memberUi;
+  if (state.phase === "login" || state.phase === "ready" && r.page === "connect" && !isDemo) {
+    try {
+      memberUi = await import("./member-ui.js");
+    } catch {
+      if (version === state.renderVersion)
+        appEl.innerHTML = empty("sync", t("ui.loadError"), "", '<button class="primary-button" data-action="retry">' + h(t("ui.retry")) + '</button>');
+      return;
+    }
+    if (version !== state.renderVersion) return;
+  }
   if (r.page === "owner") {
     history.replaceState(null, "", "#/login" + (r.code ? "/" + r.code : ""));
     r.page = "login";
   }
   if (state.phase === "login") {
     const mode = r.page === "register" ? "register" : "login";
-    disposeAuth = mountAuth(appEl, {mode, pendingCode: r.code || "", authUnavailable: state.authUnavailable, onAuthenticated: async result => {
+    disposeAuth = memberUi.mountAuth(appEl, {mode, pendingCode: r.code || "", authUnavailable: state.authUnavailable, onAuthenticated: async result => {
       const next = r.code ? "#/connect/" + r.code : (result?.created || mode === "register") ? "#/connect" :
         r.page === "login" ? "#/play" : location.hash || "#/play";
       history.replaceState(null, "", next);
@@ -1271,7 +1296,7 @@ async function render(editorDraft, navigating = false) {
   }
   if (r.page === "connect" && !isDemo) {
     appEl.innerHTML = shell("play", '<a class="back-link" href="#/play">' + icon("back",18) + t("ui.play") + '</a><div id="connection"></div>');
-    stopConnectionCamera = mountConnect(document.getElementById("connection"), {account: {...state.account, displayName: player()}, code: r.code, lastSyncAt: state.summary?.lastSyncAt, onImported: async (_data, section = "play") => {
+    stopConnectionCamera = memberUi.mountConnect(document.getElementById("connection"), {account: {...state.account, displayName: player()}, code: r.code, lastSyncAt: state.summary?.lastSyncAt, onImported: async (_data, section = "play") => {
       const session = state.sessionVersion;
       await loadOverview();
       if (session !== state.sessionVersion) return;
@@ -1336,6 +1361,10 @@ async function render(editorDraft, navigating = false) {
         appEl.innerHTML = shell(nav,err.status === 404 ? missing() : empty("sync",t("ui.gameError"),"",retryDetail()));
         return;
       }
+    }
+    if (!isDemo && validCoverHash(d.icon) && d.icon !== game.icon) {
+      game.icon = d.icon;
+      invalidatePanels();
     }
     const layout = document.createRange().createContextualFragment(shell(nav, detailPage(d,game,tab), game.name, "page-enter-push"));
     await presentPanel(layout, layout.querySelector("main"), version);

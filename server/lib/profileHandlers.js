@@ -1,3 +1,6 @@
+import { mergeOlderDevice } from "./deviceMerge.js";
+import { MAX_FIELD_REPORT_BYTES, saveTimeFields, timeFieldReport } from "./timeFields.js";
+import { recordSyncedDiagnostics, saveDiagnostic, scanSummary } from "./deviceDiagnostics.js";
 import { authenticateDevice } from "./devicePairing.js";
 import { HEX64_RE, isSameSiteSubmission, privateJsonResponse, readBodyWithLimit, resolveNowMs } from "./http.js";
 import { isValidGameId, MAX_PARTIAL_BYTES, MAX_PROFILE_BYTES, normalizePartial, normalizeProfile } from "./memberProfile.js";
@@ -12,16 +15,17 @@ export const MAX_COVER_BYTES = 2 * 1024 * 1024;
 const MAX_COVER_CHECK_ITEMS = 500;
 const MAX_COVER_CHECK_BYTES = 128 * 1024;
 
-async function capture(request, store, account, nowMs, deviceUpload = false) {
+async function capture(request, store, account, nowMs, deviceEnv = null) {
+  const deviceUpload = deviceEnv !== null;
   if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
     return fail(415, "json_required");
   }
   const playtimeHeader = deviceUpload && request.headers.get("x-ps5stats-sync") === "playtime";
   const body = await readBodyWithLimit(request, playtimeHeader ? MAX_PARTIAL_BYTES : MAX_PROFILE_BYTES);
   if (body.error) return fail(body.status, body.error);
-  let profile, playtime;
+  let input, profile, playtime;
   try {
-    const input = JSON.parse(body.buffer.toString("utf8"));
+    input = JSON.parse(body.buffer.toString("utf8"));
     playtime = deviceUpload && input?.schema === "ps5stats.playtime/1";
     if (playtimeHeader && !playtime) return fail(400, "invalid_profile");
     if (playtime && body.buffer.byteLength > MAX_PARTIAL_BYTES) return fail(413, "body_too_large");
@@ -49,8 +53,17 @@ async function capture(request, store, account, nowMs, deviceUpload = false) {
       profile.capturedAt = new Date(nowMs).toISOString();
     }
   }
+  if (deviceUpload) {
+    const merged = await mergeOlderDevice(request, deviceEnv, store, account, profile, playtime ? null : input, nowMs);
+    if (merged) return merged;
+  }
   const save = playtime ? savePartial : saveProfile;
   const result = await save(store, account, profile, nowMs);
+  if (deviceUpload && !playtime && !result.error) {
+    // A support-record error must not trigger a retry of a committed profile.
+    try { await recordSyncedDiagnostics(store, account, input, profile, nowMs); }
+    catch { console.warn("Device diagnostics unavailable after sync"); }
+  }
   return result.error ? fail(result.status, result.error)
     : privateJsonResponse(200, {ok: true, capturedAt: result.capturedAt, games: result.games});
 }
@@ -82,7 +95,34 @@ async function requireDevicePost(request, env, store, now) {
 export async function handleDeviceSync(request, env, store, now = Date.now) {
   const gate = await requireDevicePost(request, env, store, now);
   if (gate.errorResponse) return gate.errorResponse;
-  return capture(request, gate.root, gate.account, resolveNowMs(now), true);
+  return capture(request, gate.root, gate.account, resolveNowMs(now), env);
+}
+
+// Independent from the archive. No GET handler, account argument or title list.
+export async function handleDeviceDiagnostics(request, env, store, now = Date.now) {
+  const gate = await requireDevicePost(request, env, store, now);
+  if (gate.errorResponse) return gate.errorResponse;
+  if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+    return fail(415, "json_required");
+  }
+  const body = await readBodyWithLimit(request, MAX_FIELD_REPORT_BYTES);
+  if (body.error) return fail(body.status, body.error);
+  let input;
+  try { input = JSON.parse(body.buffer.toString("utf8")); }
+  catch { return fail(400, "invalid_diagnostics"); }
+  if (input?.schema === "psstats.time-fields/1") {
+    const report = timeFieldReport(input);
+    if (!report) return fail(400, "invalid_diagnostics");
+    await saveTimeFields(gate.root, gate.account, report, resolveNowMs(now));
+    return privateJsonResponse(200, {ok: true});
+  }
+  if (body.buffer.length > 1024) return fail(413, "payload_too_large");
+  const summary = scanSummary(input);
+  if (!summary || (summary.library && !summary.unknown_times && !summary.activity_games)) {
+    return fail(400, "invalid_diagnostics");
+  }
+  await saveDiagnostic(gate.root, gate.account, "held", summary, resolveNowMs(now));
+  return privateJsonResponse(200, {ok: true});
 }
 
 /** Check which synced game covers already exist on server and link reusable image blobs. */

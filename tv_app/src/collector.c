@@ -1,4 +1,8 @@
 #include "collector.h"
+#include "activity_time.h"
+#include "play_clock.h"
+#include "time_fields.h"
+#include "cover_image.h"
 #include "bearssl_hash.h"
 #include "cJSON.h"
 #include "common.h"
@@ -24,7 +28,8 @@ int sceUserServiceGetUserName(int32_t user_id, char *name, size_t max_size);
 #endif
 
 #define APP_DB_PATH          "/system_data/priv/mms/app.db"
-#define MAX_COLLECT_GAMES    500
+#define ACTIVITY_DB_PATH     "/system_data/priv/system_logger2/nobackup/database/sl2_log.db"
+#define MAX_COLLECT_GAMES    TV_MAX_LIBRARY
 #define MAX_SCAN_ROWS        30000
 #define MAX_TROPHIES_PER_SET 400
 #define UCP_HEADER_SIZE      0x60u
@@ -35,7 +40,6 @@ int sceUserServiceGetUserName(int32_t user_id, char *name, size_t max_size);
 #define T2PD_HEADER_SIZE     0x40u
 #define T2PD_PAGE_DATA       0x400u
 #define T2PD_PAGE_STRIDE     0x420u
-#define COVER_MAX_BYTES      (4u * 1024u * 1024u)
 #define RTC_UNIX_EPOCH_US    62135596800000000ULL
 #define MIN_VALID_RTC_TICK   50000000000000000ULL
 #define MAX_VALID_RTC_TICK   70000000000000000ULL
@@ -52,6 +56,9 @@ static uint64_t read_be64(const uint8_t *p) {
 void tv_snapshot_free(tv_snapshot_t *snap) {
     if (!snap) return;
     free(snap->profile_json);
+    free(snap->time_fields);
+    free(snap->clock_json);
+    free(snap->upgrade_json);
     free(snap->artwork_json);
     memset(snap, 0, sizeof(*snap));
 }
@@ -186,72 +193,55 @@ static void read_username_dat(const char *uid_hex, int32_t fg_id, char out[128])
     snprintf(out, 128, "PS5 玩家");
 }
 
-static int resolve_active_user(sqlite3 *db, char uid_hex[9], char uid_dec[16], char profile_name[128]) {
+int collector_foreground_user(char uid_hex[9]) {
     uid_hex[0] = '\0';
-    uid_dec[0] = '\0';
-    int32_t fg_id = 0;
-
 #ifndef HOST_TEST
-    if (sceUserServiceGetForegroundUser(&fg_id) == 0 && fg_id > 0) {
-        char cand[9];
-        snprintf(cand, sizeof(cand), "%08x", (uint32_t)fg_id);
-        char dir_logical[PATH_MAX], dir_host[PATH_MAX];
-        snprintf(dir_logical, sizeof(dir_logical), "/user/home/%s", cand);
-        struct stat st;
-        if (stat(rootpath(dir_logical, dir_host, sizeof(dir_host)), &st) == 0 && S_ISDIR(st.st_mode)) {
-            memcpy(uid_hex, cand, 9);
-        }
+    int32_t fg_id = 0;
+    if (sceUserServiceGetForegroundUser(&fg_id) == 0 && fg_id > 0 && fg_id != 255) {
+        snprintf(uid_hex, 9, "%08x", (uint32_t)fg_id);
+        return 0;
+    }
+#else
+    /* Tests can switch the foreground independently of the home directories. */
+    char host[PATH_MAX];
+    FILE *fg = fopen(rootpath("/foreground-user", host, sizeof(host)), "r");
+    if (fg) {
+        char id[10] = {0};
+        size_t n = fread(id, 1, 9, fg);
+        fclose(fg);
+        if (n != 8 || !is_hex8(id) || strtoul(id, NULL, 16) == 0) return -1;
+        to_lower_hex(id, uid_hex);
+        return 0;
     }
 #endif
+    return -1;
+}
 
-    if (uid_hex[0] == '\0') {
-        char home_host[PATH_MAX];
-        DIR *dir = opendir(rootpath("/user/home", home_host, sizeof(home_host)));
-        if (dir) {
-            char fallback[9] = "";
-            struct dirent *de;
-            while ((de = readdir(dir)) != NULL) {
-                if (!is_hex8(de->d_name)) continue;
-                char child_logical[PATH_MAX], child_host[PATH_MAX];
-                snprintf(child_logical, sizeof(child_logical), "/user/home/%s", de->d_name);
-                struct stat st;
-                if (lstat(rootpath(child_logical, child_host, sizeof(child_host)), &st) != 0 || !S_ISDIR(st.st_mode)) {
-                    continue;
-                }
-                char low[9];
-                to_lower_hex(de->d_name, low);
-                if (fallback[0] == '\0') memcpy(fallback, low, 9);
-
-                if (db) {
-                    unsigned long num = strtoul(low, NULL, 16);
-                    char sql[160];
-                    snprintf(sql, sizeof(sql),
-                             "SELECT 1 FROM sqlite_master WHERE type='table' AND "
-                             "(name='tbl_iconinfo_%010lu' OR name='tbl_iconinfo_%s') LIMIT 1",
-                             num, low);
-                    sqlite3_stmt *stq = NULL;
-                    if (sqlite3_prepare_v2(db, sql, -1, &stq, NULL) == SQLITE_OK) {
-                        int has = (sqlite3_step(stq) == SQLITE_ROW);
-                        sqlite3_finalize(stq);
-                        if (has) {
-                            memcpy(uid_hex, low, 9);
-                            break;
-                        }
-                    }
-                }
-            }
-            closedir(dir);
-            if (uid_hex[0] == '\0' && fallback[0] != '\0') {
-                memcpy(uid_hex, fallback, 9);
-            }
+int collector_current_user(char uid_hex[9]) {
+    if (collector_foreground_user(uid_hex) == 0) return 0;
+    /* With no foreground service, only a single unambiguous local user is safe. */
+    char home[PATH_MAX], only[9] = "";
+    DIR *dir = opendir(rootpath("/user/home", home, sizeof(home)));
+    if (!dir) return -1;
+    for (;;) {
+        errno = 0;
+        struct dirent *de = readdir(dir);
+        if (!de) {
+            if (!errno && only[0]) memcpy(uid_hex, only, 9);
+            break;
         }
+        if (!is_hex8(de->d_name) || !strcmp(de->d_name, "00000000")) continue;
+        char logical[40], child[PATH_MAX], low[9];
+        snprintf(logical, sizeof(logical), "/user/home/%.8s", de->d_name);
+        struct stat st;
+        if (lstat(rootpath(logical, child, sizeof(child)), &st) != 0) break;
+        if (!S_ISDIR(st.st_mode)) continue;
+        to_lower_hex(de->d_name, low);
+        if (only[0] && strcmp(only, low)) break;
+        memcpy(only, low, 9);
     }
-
-    if (uid_hex[0] == '\0') return -1;
-    unsigned long dec_val = strtoul(uid_hex, NULL, 16);
-    snprintf(uid_dec, 16, "%010lu", dec_val);
-    read_username_dat(uid_hex, fg_id, profile_name);
-    return 0;
+    closedir(dir);
+    return uid_hex[0] ? 0 : -1;
 }
 
 static int find_iconinfo_table(sqlite3 *db, const char *uid_dec, const char *uid_hex, char out_table[64]) {
@@ -261,7 +251,7 @@ static int find_iconinfo_table(sqlite3 *db, const char *uid_dec, const char *uid
 
     for (int i = 0; i < 2; i++) {
         sqlite3_stmt *st = NULL;
-        if (sqlite3_prepare_v2(db, "SELECT name FROM sqlite_master WHERE type='table' AND name=?1 LIMIT 1",
+        if (sqlite3_prepare_v2(db, "SELECT name FROM sqlite_master WHERE type='table' AND name=?1 COLLATE NOCASE LIMIT 1",
                                -1, &st, NULL) == SQLITE_OK) {
             sqlite3_bind_text(st, 1, candidates[i], -1, SQLITE_STATIC);
             if (sqlite3_step(st) == SQLITE_ROW) {
@@ -276,20 +266,30 @@ static int find_iconinfo_table(sqlite3 *db, const char *uid_dec, const char *uid
         }
     }
 
-    sqlite3_stmt *st = NULL;
-    if (sqlite3_prepare_v2(db, "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'tbl_iconinfo_%' ORDER BY name LIMIT 1",
-                           -1, &st, NULL) == SQLITE_OK) {
-        if (sqlite3_step(st) == SQLITE_ROW) {
-            const char *nm = (const char *)sqlite3_column_text(st, 0);
-            if (nm && strlen(nm) < 64 && strspn(nm, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == strlen(nm)) {
-                snprintf(out_table, 64, "%s", nm);
-                sqlite3_finalize(st);
-                return 0;
-            }
-        }
-        sqlite3_finalize(st);
-    }
+    /* Never enumerate another local account's library as a substitute. */
     return -1;
+}
+
+static sqlite3_int64 scan_duration(sqlite3_stmt *row) {
+    const int type = sqlite3_column_type(row, 2);
+    if (type == SQLITE_INTEGER) {
+        sqlite3_int64 n = sqlite3_column_int64(row, 2);
+        return n >= 0 && n <= 1000000000 ? n : -1;
+    }
+    if (type == SQLITE_FLOAT) {
+        double n = sqlite3_column_double(row, 2);
+        return n >= 0 && n <= 1000000000 && n == (sqlite3_int64)n ? (sqlite3_int64)n : -1;
+    }
+    if (type != SQLITE_TEXT) return -1;
+    const unsigned char *text = sqlite3_column_text(row, 2);
+    int size = sqlite3_column_bytes(row, 2);
+    if (!text || size < 1 || size > 10) return -1;
+    sqlite3_int64 n = 0;
+    for (int i = 0; i < size; ++i) {
+        if (text[i] < '0' || text[i] > '9') return -1;
+        n = n * 10 + (text[i] - '0');
+    }
+    return n <= 1000000000 ? n : -1;
 }
 
 typedef enum trp_grade {
@@ -643,7 +643,7 @@ static int parse_trophy_ucp(const char *npwr, trophy_set_t *ts, uint8_t **out_ic
     char logical[PATH_MAX], host_buf[PATH_MAX];
     snprintf(logical, sizeof(logical), "/user/trophy2/nobackup/conf/%s/TROPHY.UCP", npwr);
     int fd = open(rootpath(logical, host_buf, sizeof(host_buf)), O_RDONLY);
-    if (fd < 0) return -1;
+    if (fd < 0) return !ts && errno == ENOENT ? COVER_ABSENT : COVER_READ_ERROR;
 
     struct stat st;
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size < (off_t)UCP_HEADER_SIZE) {
@@ -700,7 +700,7 @@ static int parse_trophy_ucp(const char *npwr, trophy_set_t *ts, uint8_t **out_ic
     }
 
     int indices[2] = {conf_idx, meta_idx};
-    for (int k = 0; k < 2; k++) {
+    for (int k = 0; ts && k < 2; k++) {
         int idx = indices[k];
         if (idx < 0) continue;
         const uint8_t *er = toc + (size_t)idx * UCP_ENTRY_SIZE;
@@ -721,15 +721,18 @@ static int parse_trophy_ucp(const char *npwr, trophy_set_t *ts, uint8_t **out_ic
         free(jbuf);
     }
 
+    int icon_status = COVER_ABSENT;
     if (out_icon && out_icon_len && icon_idx >= 0) {
         const uint8_t *er = toc + (size_t)icon_idx * UCP_ENTRY_SIZE;
         uint64_t off = read_be64(er + 32);
         uint64_t sz = read_be64(er + 40);
-        if (sz > 0 && sz <= COVER_MAX_BYTES && off <= fsize && sz <= fsize - off) {
+        icon_status = sz > COVER_SOURCE_MAX ? COVER_TOO_LARGE : COVER_READ_ERROR;
+        if (sz > 0 && sz <= COVER_SOURCE_MAX && off <= fsize && sz <= fsize - off) {
             uint8_t *ibuf = (uint8_t *)malloc((size_t)sz);
             if (ibuf && lseek(fd, (off_t)off, SEEK_SET) >= 0 && read_fd_exact(fd, ibuf, (size_t)sz) == 0) {
                 *out_icon = ibuf;
                 *out_icon_len = (size_t)sz;
+                icon_status = 0;
             } else {
                 free(ibuf);
             }
@@ -738,7 +741,7 @@ static int parse_trophy_ucp(const char *npwr, trophy_set_t *ts, uint8_t **out_ic
 
     free(toc);
     close(fd);
-    return 0;
+    return ts ? 0 : icon_status;
 }
 
 static int find_npwr_for_title(const char *title_id, char out_npwr[16]) {
@@ -796,13 +799,10 @@ int collector_read_cover(const char *title_id, uint8_t **out_buf, size_t *out_le
     }
 
     if (is_valid_npwr(title_id)) {
-        trophy_set_t dummy;
-        memset(&dummy, 0, sizeof(dummy));
-        int rc = parse_trophy_ucp(title_id, &dummy, out_buf, out_len);
-        trophy_set_free(&dummy);
-        return (rc == 0 && *out_buf && *out_len > 0) ? 0 : -1;
+        return parse_trophy_ucp(title_id, NULL, out_buf, out_len);
     }
 
+    int status = COVER_ABSENT;
     const char *fmts[2] = {
         "/user/appmeta/%s/icon0.png",
         "/system_data/priv/appmeta/%s/icon0.png",
@@ -812,14 +812,17 @@ int collector_read_cover(const char *title_id, uint8_t **out_buf, size_t *out_le
         snprintf(logical, sizeof(logical), fmts[i], title_id);
         char *buf = NULL;
         size_t len = 0;
-        if (ps5stats_read_file(logical, COVER_MAX_BYTES, &buf, &len, NULL) == 0 && buf && len > 0) {
+        int err = 0;
+        if (ps5stats_read_file(logical, COVER_SOURCE_MAX, &buf, &len, &err) == 0 && buf && len > 0) {
             *out_buf = (uint8_t *)buf;
             *out_len = len;
             return 0;
         }
+        if (err == EFBIG) status = COVER_TOO_LARGE;
+        else if (err != ENOENT && status == COVER_ABSENT) status = COVER_READ_ERROR;
         free(buf);
     }
-    return -1;
+    return status;
 }
 
 static void write_trophy_set_json(json_buf_t *jb, const trophy_set_t *ts, int include_details) {
@@ -897,6 +900,7 @@ typedef struct collected_game {
     char name[513];
     char platform[8];
     long long playtime_sec;
+    int estimated;
     char last_played[32];
     char npwr[16];
     int trophy_only;
@@ -904,8 +908,145 @@ typedef struct collected_game {
     trophy_set_t trophies;
 } collected_game_t;
 
-int collector_collect_profile(tv_snapshot_t *out) {
+/* A candidate counter may come from a different device or cover several
+   editions. Only count positive values, never use them as personal seconds. */
+static int positive_counter(sqlite3_stmt *row, int col) {
+    int type = sqlite3_column_type(row, col);
+    if (type == SQLITE_TEXT) {
+        const char *s = (const char *)sqlite3_column_text(row, col);
+        int n = sqlite3_column_bytes(row, col);
+        if (!s || n < 1 || n > 19 || strspn(s, "0123456789") != (size_t)n) return 0;
+    } else if (type != SQLITE_INTEGER && type != SQLITE_FLOAT) return 0;
+    return sqlite3_column_double(row, col) > 0;
+}
+
+static void probe_concept_times(sqlite3 *db, const char *icon_table,
+                                const collected_game_t *games, tv_snapshot_t *out) {
+    // Use exactly the verified icon table's player suffix. No global join,
+    // no other UID, and one vote per primary title already in this library.
+    const char *suffix = icon_table + (sizeof("tbl_iconinfo_") - 1);
+    if (strlen(suffix) > 10 || strspn(suffix, "0123456789abcdefABCDEF") != strlen(suffix)) return;
+    char sql[192];
+    snprintf(sql, sizeof(sql),
+        "SELECT primaryTitleId,totalPlayedTime FROM \"tbl_concepticoninfo_%s\" LIMIT %d",
+        suffix, MAX_SCAN_ROWS + 1);
+    sqlite3_stmt *rows = NULL;
+    if (sqlite3_prepare_v2(db, sql, -1, &rows, NULL) != SQLITE_OK) return;
+    unsigned char seen[MAX_COLLECT_GAMES] = {0};
+    int rc, count = 0, matched = 0, positive = 0;
+    while ((rc = sqlite3_step(rows)) == SQLITE_ROW && ++count <= MAX_SCAN_ROWS) {
+        const char *id = (const char *)sqlite3_column_text(rows, 0);
+        if (!id || sqlite3_column_bytes(rows, 0) > 15) continue;
+        for (int i = 0; i < out->library_count; ++i) {
+            if (strcasecmp(id, games[i].title_id)) continue;
+            if (!seen[i]) { seen[i] = 1; ++matched; }
+            if (seen[i] == 1 && positive_counter(rows, 1)) { seen[i] = 2; ++positive; }
+            break;
+        }
+    }
+    if (rc == SQLITE_DONE) {
+        out->concept_matched = matched;
+        out->concept_positive = positive;
+    }
+    sqlite3_finalize(rows);
+}
+
+static void recover_activity_times(collected_game_t *games, tv_snapshot_t *out,
+                                   sqlite3 *db, const char *table, uint32_t fw) {
+    out->activity_status = "not_needed";
+    uint32_t uid = (uint32_t)strtoul(out->uid_hex, NULL, 16);
+    /* The private field report has a restricted server schema. This gate
+       must never decide who gets foreground timing or native recovery. */
+    int probe = fw >= 0x01000000u && fw < 0x07000000u && uid && uid != 255 && uid != UINT32_MAX;
+    int separate=play_clock_is_separate(uid);
+    int count = out->library_count, candidates = 0, order[TV_MAX_LIBRARY];
+    if (count < 0 || count > TV_MAX_LIBRARY) { out->activity_status = "read_error"; return; }
+    if (separate) {
+        // A different registered account on this local profile starts at
+        // zero. Do not inherit the previous account's native or log totals.
+        probe=0;
+        out->unknown_times=count;
+        out->scan_status=count ? "missing_playtime" : out->scan_status;
+        for (int i=0;i<count;i++) games[i].playtime_sec=-1;
+    }
+    for (int i = 0; i < count; i++) {
+        if (games[i].playtime_sec <= 0) ++candidates;
+    }
+    activity_title_t *targets = calloc(count ? (size_t)count : 1, sizeof(*targets));
+    if (!targets) { out->activity_status = "read_error"; return; }
+    for (int i = 0; i < count; i++) {
+        order[i] = i;
+        targets[i].title_id = games[i].title_id;
+        targets[i].native_seconds = games[i].playtime_sec;
+    }
+    char host[PATH_MAX], uri[PATH_MAX + 32];
+    build_immutable_uri(rootpath(ACTIVITY_DB_PATH, host, sizeof(host)), uri, sizeof(uri));
+    int log_count = probe ? count : play_clock_log_targets(uid,targets,count,order);
+    const char *status = !separate && log_count ?
+        activity_read_totals(uri, uid, targets, (size_t)log_count) : "not_needed";
+    play_clock_reconcile(uid,targets,count);
+    char stream[65];
+    int established=0;
+    json_buf_t upgrade={0};
+    if (play_clock_stream(uid,stream,&established,&separate) && !jb_init(&upgrade,512,32768)) {
+        jb_printf(&upgrade,"{\"stream\":\"%s\",\"established\":%s,\"history\":{",
+                  stream,established ? "true":"false");
+        int sent=0;
+        for (int i=0;i<count;i++) {
+            const activity_title_t *t=&targets[i];
+            if (t->legacy_ms<1000) continue;
+            if (sent++) jb_putc(&upgrade,',');
+            jb_str(&upgrade,t->title_id);
+            jb_printf(&upgrade,":%lld",(long long)(t->legacy_ms/1000));
+        }
+        jb_puts(&upgrade,"}}");
+        if (upgrade.oom || upgrade.truncated) jb_free(&upgrade);
+        else out->upgrade_json=upgrade.data;
+    }
+    json_buf_t counters = {0};
+    if (!jb_init(&counters,512,32768)) {
+        int sent = 0;
+        jb_putc(&counters,'{');
+        for (int i=0; i<count; i++) {
+            const activity_title_t *t = &targets[i];
+            if (!t->clock_ready && !t->foreground_ms) continue;
+            if (sent++) jb_putc(&counters,',');
+            jb_str(&counters,t->title_id);
+            jb_printf(&counters,":%lld",(long long)(t->foreground_ms/1000));
+        }
+        jb_putc(&counters,'}');
+        if (counters.oom || counters.truncated) jb_free(&counters);
+        else out->clock_json = counters.data;
+    }
+    if (candidates || (!probe && log_count)) out->activity_status = status;
+    for (int i = 0; i < out->library_count; i++) {
+        collected_game_t *game = &games[order[i]];
+        const activity_title_t *t = &targets[i];
+        if (game->playtime_sec > 0 && !t->use_clock) continue;
+        int64_t estimate = t->seconds > t->clock_seconds ? t->seconds : t->clock_seconds;
+        if (estimate <= 0 || estimate <= game->playtime_sec || estimate > 1000000000) continue;
+        if (game->playtime_sec < 0) --out->unknown_times;
+        game->playtime_sec = estimate;
+        game->estimated = 1;
+        out->activity_games++;
+        out->activity_sessions += t->sessions > t->clock_sessions ? t->sessions : t->clock_sessions;
+    }
+    if (probe) {
+        out->time_fields = time_fields_collect(db, table, uri, uid, fw, targets, count, status);
+    }
+    if (out->activity_games) out->activity_status = "ok";
+    if (out->activity_sessions > 30000) out->activity_sessions = 30000;
+    if (!out->activity_games && !strcmp(out->activity_status,"ok")) out->activity_status = "no_matches";
+    free(targets);
+    if (out->activity_games && !out->unknown_times) out->scan_status = "estimated_playtime";
+}
+
+int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
     memset(out, 0, sizeof(*out));
+    if (collector_current_user(out->uid_hex) != 0) return -1;
+    unsigned long user = strtoul(out->uid_hex, NULL, 16);
+    snprintf(out->uid_dec, sizeof(out->uid_dec), "%010lu", user);
+    read_username_dat(out->uid_hex, (int32_t)user, out->profile_name);
     out->captured_at = net_adjusted_time();
 
     char host[PATH_MAX], uri[PATH_MAX + 32];
@@ -919,21 +1060,20 @@ int collector_collect_profile(tv_snapshot_t *out) {
         if (db) { sqlite3_close(db); db = NULL; }
     }
 
-    if (resolve_active_user(db, out->uid_hex, out->uid_dec, out->profile_name) != 0) {
-        snprintf(out->uid_hex, sizeof(out->uid_hex), "00000000");
-        snprintf(out->uid_dec, sizeof(out->uid_dec), "0000000000");
-        snprintf(out->profile_name, sizeof(out->profile_name), "PS5 玩家");
-    }
-
     collected_game_t *games = (collected_game_t *)calloc(MAX_COLLECT_GAMES, sizeof(collected_game_t));
     if (!games) {
         if (db) sqlite3_close(db);
         return -1;
     }
     size_t n_games = 0;
+    out->glt_positive = out->concept_matched = out->concept_positive = -1;
 
-    char table[64];
+    char table[64] = {0};
+    out->scan_status = db ? "no_user_table" : "database_unavailable";
     if (db && find_iconinfo_table(db, out->uid_dec, out->uid_hex, table) == 0) {
+        out->scan_status = "read_error";
+        const char *seconds_col = "NULL";
+        const char *glt_col = "NULL";
         const char *dates[3] = {"NULL", "NULL", "NULL"};
         const char *opt[3] = {"lastPlayedDateOnConsole", "lastPlayedDate", "lastAccessTime"};
         char sql[640];
@@ -942,6 +1082,14 @@ int collector_collect_profile(tv_snapshot_t *out) {
         if (sqlite3_prepare_v2(db, sql, -1, &cols, NULL) == SQLITE_OK) {
             while (sqlite3_step(cols) == SQLITE_ROW) {
                 const char *f = (const char *)sqlite3_column_text(cols, 1);
+                if (f && !strcasecmp(f, "playedTimeOnConsole")) {
+                    seconds_col = "playedTimeOnConsole";
+                    out->native_column = 1;
+                }
+                if (f && !strcasecmp(f, "gltTotalPlayedTime")) {
+                    glt_col = "gltTotalPlayedTime";
+                    out->glt_positive = 0;
+                }
                 for (int i = 0; f && i < 3; i++) {
                     if (strcasecmp(f, opt[i]) == 0) dates[i] = opt[i];
                 }
@@ -950,21 +1098,20 @@ int collector_collect_profile(tv_snapshot_t *out) {
         }
 
         snprintf(sql, sizeof(sql),
-                 "SELECT titleId,titleName,playedTimeOnConsole,"
-                 "coalesce(strftime('%%Y-%%m-%%dT%%H:%%M:%%fZ',%s,'auto'),"
-                          "strftime('%%Y-%%m-%%dT%%H:%%M:%%fZ',%s,'auto'),"
-                          "strftime('%%Y-%%m-%%dT%%H:%%M:%%fZ',%s,'auto')) "
+                 "SELECT titleId,titleName,%s,"
+                 "strftime('%%Y-%%m-%%dT%%H:%%M:%%fZ',%s,'auto'),"
+                 "strftime('%%Y-%%m-%%dT%%H:%%M:%%fZ',%s,'auto'),"
+                 "strftime('%%Y-%%m-%%dT%%H:%%M:%%fZ',%s,'auto'),%s "
                  "FROM \"%s\" ORDER BY titleId LIMIT %d",
-                 dates[0], dates[1], dates[2], table, MAX_SCAN_ROWS);
+                 seconds_col, dates[0], dates[1], dates[2], glt_col, table, MAX_SCAN_ROWS);
         sqlite3_stmt *rows = NULL;
         if (sqlite3_prepare_v2(db, sql, -1, &rows, NULL) == SQLITE_OK) {
-            while (sqlite3_step(rows) == SQLITE_ROW && n_games < MAX_COLLECT_GAMES) {
+            int step;
+            while ((step = sqlite3_step(rows)) == SQLITE_ROW && n_games < MAX_COLLECT_GAMES) {
                 const char *tid = (const char *)sqlite3_column_text(rows, 0);
                 const char *tname = (const char *)sqlite3_column_text(rows, 1);
-                int sec_type = sqlite3_column_type(rows, 2);
-                sqlite3_int64 secs = (sec_type == SQLITE_INTEGER) ? sqlite3_column_int64(rows, 2) : 0;
+                sqlite3_int64 secs = scan_duration(rows);
                 if (!tid || !is_valid_title_id(tid) || !is_game_name_allowed(tname)) continue;
-                if ((sec_type != SQLITE_INTEGER && sec_type != SQLITE_NULL) || secs < 0 || secs > 1000000000) continue;
 
                 int dup = 0;
                 for (size_t i = 0; i < n_games; i++) {
@@ -982,18 +1129,42 @@ int collector_collect_profile(tv_snapshot_t *out) {
                 n_games++;
                 snprintf(g->platform, sizeof(g->platform), "%s", strncmp(g->title_id, "CUSA", 4) == 0 ? "ps4" : "ps5");
                 g->playtime_sec = (long long)secs;
-                const char *lp = (const char *)sqlite3_column_text(rows, 3);
-                if (lp && strlen(lp) == 24) snprintf(g->last_played, sizeof(g->last_played), "%s", lp);
+                if (secs < 0) out->unknown_times++;
+                if (out->glt_positive >= 0 && positive_counter(rows, 6)) ++out->glt_positive;
+                // Preserve the previous coalesce order, but distinguish an
+                // access fallback from a recorded play date for support.
+                out->date_sources[n_games-1] = '-';
+                for (int j = 0; j < 3; j++) {
+                    const char *lp = (const char *)sqlite3_column_text(rows, 3+j);
+                    if (!lp) continue;
+                    if (strlen(lp) == 24) {
+                        snprintf(g->last_played, sizeof(g->last_played), "%s", lp);
+                        out->date_sources[n_games-1] = "CPA"[j];
+                        if (j == 2) ++out->access_dates;
+                    }
+                    break;
+                }
                 g->has_cover = has_cover_for_title(g->title_id);
                 if (find_npwr_for_title(g->title_id, g->npwr) == 0) {
                     collect_trophies_for_npwr(out->uid_hex, g->npwr, &g->trophies, NULL);
                     if (g->trophies.supported) out->trophy_games_count++;
                 }
             }
+            if (step == SQLITE_DONE || n_games == MAX_COLLECT_GAMES) {
+                out->library_count = (int)n_games;
+                out->scan_status = !n_games ? "empty" : out->unknown_times ? "missing_playtime" : "ok";
+            }
             sqlite3_finalize(rows);
         }
+        if (out->library_count) probe_concept_times(db, table, games, out);
     }
+    /* A progressing native counter is authoritative. Clock and log estimates
+       overlap, so never add their totals or use them to invent new games. */
+    recover_activity_times(games, out, db, table, fw);
     if (db) sqlite3_close(db);
+    for (int i = 0; i < out->library_count; ++i) {
+        if (games[i].playtime_sec == 0) ++out->zero_times;
+    }
 
     /* Add any unbound PS5 trophy sets from /user/home/<uid>/trophy2/nobackup/data/ */
     char t2_logical[PATH_MAX], t2_host[PATH_MAX];
@@ -1073,7 +1244,9 @@ int collector_collect_profile(tv_snapshot_t *out) {
             jb_str(&prof, g->name);
             jb_puts(&prof, ",\"platform\":");
             jb_str(&prof, g->platform);
-            jb_printf(&prof, ",\"playtimeSec\":%lld,\"lastPlayed\":", g->playtime_sec);
+            if (g->estimated) jb_puts(&prof, ",\"playtimeEstimated\":true");
+            if (g->playtime_sec < 0) jb_puts(&prof, ",\"playtimeSec\":null,\"lastPlayed\":");
+            else jb_printf(&prof, ",\"playtimeSec\":%lld,\"lastPlayed\":", g->playtime_sec);
             if (g->last_played[0] != '\0') jb_str(&prof, g->last_played);
             else jb_null(&prof);
             if (g->npwr[0] != '\0') {
@@ -1125,9 +1298,11 @@ int collector_collect_profile(tv_snapshot_t *out) {
     br_sha256_context hctx;
     br_sha256_init(&hctx);
     br_sha256_update(&hctx, out->profile_json + player_data_start, out->profile_len - player_data_start);
+    if (out->clock_json) br_sha256_update(&hctx,out->clock_json,strlen(out->clock_json));
+    if (out->upgrade_json) br_sha256_update(&hctx,out->upgrade_json,strlen(out->upgrade_json));
     br_sha256_out(&hctx, out->sha256);
 
-    ps5stats_log("collector: uid=%s (%s) games=%d trophy_sets=%d json=%zu",
-                 out->uid_hex, out->profile_name, out->games_count, out->trophy_games_count, out->profile_len);
+    ps5stats_log("collector: scan=%s games=%d trophy_sets=%d json=%zu",
+                 out->scan_status, out->library_count, out->trophy_games_count, out->profile_len);
     return 0;
 }
