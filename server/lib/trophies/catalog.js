@@ -61,6 +61,17 @@ function savedName(name) {
   return typeof name === "string" && name.trim() && !/^奖杯\s*#\s*\d+$/u.test(name.trim()) ? name : null;
 }
 
+const gradeNames = ["platinum", "gold", "silver", "bronze"];
+
+function recomputeCounts(trophies, rows) {
+  const earnedRows = rows.filter(r => r.earned);
+  const resolved = Object.fromEntries(gradeNames.map(g => [g, earnedRows.filter(r => r.grade === g).length]));
+  const resolvedKnown = gradeNames.reduce((sum, g) => sum + resolved[g], 0);
+  const stored = trophies.counts || {};
+  const storedKnown = gradeNames.reduce((sum, g) => sum + (Number(stored[g]) || 0), 0);
+  return resolvedKnown > storedKnown ? resolved : (trophies.counts ? {...stored} : resolved);
+}
+
 export async function attachTrophyMetadata(game, store, {now = Date.now(), fetchImpl = fetch, cachedOnly = false, locale = null} = {}) {
   const trophies = game.trophies;
   const list = trophies?.list;
@@ -93,8 +104,39 @@ export async function attachTrophyMetadata(game, store, {now = Date.now(), fetch
       hidden: Boolean(trophy.hidden || meta.hidden)
     };
   });
-  return {...game, trophies: {
-    ...trophies, list: rows,
+  let expanded = false;
+  if (catalog?.rows && !rows.some(r => r.earned === false) &&
+      (trophies.total || 0) <= rows.length && Object.keys(catalog.rows).length > rows.length) {
+    const seenIds = new Set(rows.map(r => r.id));
+    const missing = [];
+    for (const [idStr, meta] of Object.entries(catalog.rows)) {
+      const id = Number(idStr);
+      if (!Number.isSafeInteger(id) || seenIds.has(id)) continue;
+      missing.push({
+        id, grade: meta.grade, earned: false, name: meta.name, detail: meta.detail,
+        iconUrl: meta.iconUrl, groupId: meta.groupId === "default" ? "000" : meta.groupId,
+        hidden: Boolean(meta.hidden)
+      });
+    }
+    if (missing.length) {
+      missing.sort((a, b) => a.id - b.id);
+      rows.push(...missing);
+      expanded = true;
+    }
+  }
+  const counts = recomputeCounts(trophies, rows);
+  const total = Math.max(Number(trophies.total) || 0, rows.length);
+  const earned = Math.max(Number(trophies.earned) || 0, rows.filter(r => r.earned).length);
+  const hasCountsDelta = gradeNames.some(g => counts[g] > (Number(trophies.counts?.[g]) || 0));
+  const summaryPatch = (trophies.counts != null || trophies.platinum != null || hasCountsDelta || expanded)
+    ? {counts, ...counts, total, earned,
+        hasPlatinum: rows.some(r => r.grade === "platinum") || (counts.platinum || 0) > 0,
+        progress: total ? Math.round(earned * 100 / total) : (trophies.progress ?? 0)}
+    : {};
+  const nextName = (game.trophyOnly && /^NPWR\d{5}_\d{2}$/.test(String(game.name || "")) && catalog?.name)
+    ? catalog.name : game.name;
+  return {...game, ...(nextName !== undefined ? {name: nextName} : {}), trophies: {
+    ...trophies, ...summaryPatch, list: rows,
     catalog: catalog ? {provider: "PSRay", setId: catalog.psrayId, language: catalog.language, matched} : null
   }};
 }

@@ -2,6 +2,7 @@
 #include "activity_time.h"
 #include "play_clock.h"
 #include "time_fields.h"
+#include "trophy_ps4.h"
 #include "cover_image.h"
 #include "bearssl_hash.h"
 #include "cJSON.h"
@@ -31,7 +32,6 @@ int sceUserServiceGetUserName(int32_t user_id, char *name, size_t max_size);
 #define ACTIVITY_DB_PATH     "/system_data/priv/system_logger2/nobackup/database/sl2_log.db"
 #define MAX_COLLECT_GAMES    TV_MAX_LIBRARY
 #define MAX_SCAN_ROWS        30000
-#define MAX_TROPHIES_PER_SET 400
 #define UCP_HEADER_SIZE      0x60u
 #define UCP_ENTRY_SIZE       0x40u
 #define UCP_MAX_ENTRIES      4096u
@@ -40,18 +40,9 @@ int sceUserServiceGetUserName(int32_t user_id, char *name, size_t max_size);
 #define T2PD_HEADER_SIZE     0x40u
 #define T2PD_PAGE_DATA       0x400u
 #define T2PD_PAGE_STRIDE     0x420u
-#define RTC_UNIX_EPOCH_US    62135596800000000ULL
-#define MIN_VALID_RTC_TICK   50000000000000000ULL
-#define MAX_VALID_RTC_TICK   70000000000000000ULL
 
-static uint32_t read_be32(const uint8_t *p) {
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
-}
-
-static uint64_t read_be64(const uint8_t *p) {
-    return ((uint64_t)p[0] << 56) | ((uint64_t)p[1] << 48) | ((uint64_t)p[2] << 40) | ((uint64_t)p[3] << 32) |
-           ((uint64_t)p[4] << 24) | ((uint64_t)p[5] << 16) | ((uint64_t)p[6] << 8) | (uint64_t)p[7];
-}
+#define read_be32 trp_read_be32
+#define read_be64 trp_read_be64
 
 void tv_snapshot_free(tv_snapshot_t *snap) {
     if (!snap) return;
@@ -74,11 +65,10 @@ static void to_lower_hex(const char *in, char out[9]) {
     out[8] = '\0';
 }
 
-static int is_valid_npwr(const char *s) {
-    if (!s || strlen(s) != 12) return 0;
-    if (strncmp(s, "NPWR", 4) != 0 || s[9] != '_') return 0;
-    return strspn(s + 4, "0123456789") == 5 && strspn(s + 10, "0123456789") == 2;
-}
+#define grade_to_str trp_grade_to_str
+#define is_valid_npwr trp_is_valid_npwr
+#define cmp_trophy_id trp_cmp_trophy_id
+#define rtc_tick_to_iso trp_rtc_tick_to_iso
 
 static int is_valid_title_id(const char *id) {
     static const char *const prefixes[] = {"PPSA", "CUSA", "PPCS", "PCAS", "PLAS", "PCJS", "PLJS"};
@@ -292,24 +282,6 @@ static sqlite3_int64 scan_duration(sqlite3_stmt *row) {
     return n <= 1000000000 ? n : -1;
 }
 
-typedef enum trp_grade {
-    GRADE_UNKNOWN = 0,
-    GRADE_PLATINUM = 1,
-    GRADE_GOLD = 2,
-    GRADE_SILVER = 3,
-    GRADE_BRONZE = 4
-} trp_grade_t;
-
-static const char *grade_to_str(trp_grade_t g) {
-    switch (g) {
-        case GRADE_PLATINUM: return "platinum";
-        case GRADE_GOLD: return "gold";
-        case GRADE_SILVER: return "silver";
-        case GRADE_BRONZE: return "bronze";
-        default: return "unknown";
-    }
-}
-
 static trp_grade_t parse_grade_json(const cJSON *obj) {
     const char *keys[] = {"grade", "trophyType", "trophy_type", "type", "rank"};
     for (size_t i = 0; i < sizeof(keys) / sizeof(*keys); i++) {
@@ -383,71 +355,6 @@ static const char *parse_str_field(const cJSON *obj, const char *const *keys, si
         }
     }
     return NULL;
-}
-
-typedef struct trophy_item {
-    int id;
-    trp_grade_t grade;
-    int hidden;
-    int earned;
-    char earned_at[32];
-    char *name;
-    char *detail;
-} trophy_item_t;
-
-typedef struct trophy_set {
-    int supported;
-    char npwr[16];
-    char *set_name;
-    trophy_item_t *items;
-    size_t count;
-    size_t cap;
-} trophy_set_t;
-
-static void trophy_set_free(trophy_set_t *ts) {
-    if (!ts) return;
-    free(ts->set_name);
-    for (size_t i = 0; i < ts->count; i++) {
-        free(ts->items[i].name);
-        free(ts->items[i].detail);
-    }
-    free(ts->items);
-    memset(ts, 0, sizeof(*ts));
-}
-
-static trophy_item_t *trophy_set_ensure(trophy_set_t *ts, int id) {
-    if (id < 0 || id > 65535) return NULL;
-    for (size_t i = 0; i < ts->count; i++) {
-        if (ts->items[i].id == id) return &ts->items[i];
-    }
-    if (ts->count >= MAX_TROPHIES_PER_SET) return NULL;
-    if (ts->count == ts->cap) {
-        size_t nc = ts->cap ? ts->cap * 2 : 32;
-        if (nc > MAX_TROPHIES_PER_SET) nc = MAX_TROPHIES_PER_SET;
-        trophy_item_t *p = (trophy_item_t *)realloc(ts->items, nc * sizeof(*p));
-        if (!p) return NULL;
-        ts->items = p;
-        ts->cap = nc;
-    }
-    trophy_item_t *it = &ts->items[ts->count++];
-    memset(it, 0, sizeof(*it));
-    it->id = id;
-    return it;
-}
-
-static int cmp_trophy_id(const void *a, const void *b) {
-    const trophy_item_t *ta = (const trophy_item_t *)a;
-    const trophy_item_t *tb = (const trophy_item_t *)b;
-    return (ta->id > tb->id) - (ta->id < tb->id);
-}
-
-static void rtc_tick_to_iso(uint64_t tick, char out[32]) {
-    out[0] = '\0';
-    if (tick < MIN_VALID_RTC_TICK || tick > MAX_VALID_RTC_TICK) return;
-    time_t sec = (time_t)((tick - RTC_UNIX_EPOCH_US) / 1000000ULL);
-    struct tm tm_utc;
-    if (!gmtime_r(&sec, &tm_utc)) return;
-    strftime(out, 32, "%Y-%m-%dT%H:%M:%S.000Z", &tm_utc);
 }
 
 static int parse_trptitle_dat(const char *uid_hex, const char *npwr, trophy_set_t *ts) {
@@ -879,9 +786,17 @@ static void build_immutable_uri(const char *host_path, char *uri, size_t uri_len
     snprintf(uri, uri_len, "file:%s?immutable=1&mode=ro", host_path);
 }
 
-static void collect_trophies_for_npwr(const char *uid_hex, const char *npwr, trophy_set_t *ts, int *out_has_icon) {
+static void collect_trophies_for_npwr(const char *uid_hex, const char *npwr,
+                                      const char *platform, const ps4_notif_list_t *notifs,
+                                      trophy_set_t *ts, int *out_has_icon) {
     memset(ts, 0, sizeof(*ts));
     snprintf(ts->npwr, sizeof(ts->npwr), "%s", npwr);
+    if (platform && strcmp(platform, "ps4") == 0) {
+        if (out_has_icon) *out_has_icon = 0;
+        (void)ps4_read_trophy_set(uid_hex, npwr, notifs, ts, NULL);
+        return;
+    }
+
     int has_t2pd = (parse_trptitle_dat(uid_hex, npwr, ts) == 0);
     uint8_t *icon = NULL;
     size_t icon_len = 0;
@@ -890,6 +805,7 @@ static void collect_trophies_for_npwr(const char *uid_hex, const char *npwr, tro
     free(icon);
 
     if ((has_t2pd || has_ucp) && ts->count > 0) {
+        ps4_notif_overlay_set(notifs, ts, 0);
         ts->supported = 1;
         qsort(ts->items, ts->count, sizeof(ts->items[0]), cmp_trophy_id);
     }
@@ -906,6 +822,7 @@ typedef struct collected_game {
     int trophy_only;
     int has_cover;
     trophy_set_t trophies;
+    activity_history_t history;
 } collected_game_t;
 
 /* A candidate counter may come from a different device or cover several
@@ -974,6 +891,8 @@ static void recover_activity_times(collected_game_t *games, tv_snapshot_t *out,
     }
     activity_title_t *targets = calloc(count ? (size_t)count : 1, sizeof(*targets));
     if (!targets) { out->activity_status = "read_error"; return; }
+    activity_history_t *histories = calloc(count ? (size_t)count : 1, sizeof(*histories));
+    if (!histories) { free(targets); out->activity_status = "read_error"; return; }
     for (int i = 0; i < count; i++) {
         order[i] = i;
         targets[i].title_id = games[i].title_id;
@@ -982,8 +901,13 @@ static void recover_activity_times(collected_game_t *games, tv_snapshot_t *out,
     char host[PATH_MAX], uri[PATH_MAX + 32];
     build_immutable_uri(rootpath(ACTIVITY_DB_PATH, host, sizeof(host)), uri, sizeof(uri));
     int log_count = probe ? count : play_clock_log_targets(uid,targets,count,order);
-    const char *status = !separate && log_count ?
-        activity_read_totals(uri, uid, targets, (size_t)log_count) : "not_needed";
+    const char *act_status = !separate && count ?
+        activity_read_all(uri, uid, targets, (size_t)log_count, (size_t)count, histories) : "not_needed";
+    const char *status = !separate && log_count ? act_status : "not_needed";
+    for (int i = 0; i < count; i++) {
+        games[order[i]].history = histories[i];
+    }
+    free(histories);
     play_clock_reconcile(uid,targets,count);
     char stream[65];
     int established=0;
@@ -1065,6 +989,8 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
         if (db) sqlite3_close(db);
         return -1;
     }
+    ps4_notif_list_t notifs;
+    ps4_notif_load_for_uid((uint32_t)user, &notifs);
     size_t n_games = 0;
     out->glt_positive = out->concept_matched = out->concept_positive = -1;
 
@@ -1146,7 +1072,7 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
                 }
                 g->has_cover = has_cover_for_title(g->title_id);
                 if (find_npwr_for_title(g->title_id, g->npwr) == 0) {
-                    collect_trophies_for_npwr(out->uid_hex, g->npwr, &g->trophies, NULL);
+                    collect_trophies_for_npwr(out->uid_hex, g->npwr, g->platform, &notifs, &g->trophies, NULL);
                     if (g->trophies.supported) out->trophy_games_count++;
                 }
             }
@@ -1181,7 +1107,7 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
             if (seen) continue;
             trophy_set_t ts;
             int has_ic = 0;
-            collect_trophies_for_npwr(out->uid_hex, nde->d_name, &ts, &has_ic);
+            collect_trophies_for_npwr(out->uid_hex, nde->d_name, "ps5", &notifs, &ts, &has_ic);
             if (!ts.supported || !ts.set_name || !is_game_name_allowed(ts.set_name)) {
                 trophy_set_free(&ts);
                 continue;
@@ -1206,6 +1132,99 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
         closedir(t2d);
     }
 
+    /* Bind any missing PS4 npwr links via trophy.img block 0x200 and add unbound PS4 trophy sets. */
+    char t1_logical[PATH_MAX], t1_host[PATH_MAX];
+    snprintf(t1_logical, sizeof(t1_logical), "/user/home/%s/trophy/data", out->uid_hex);
+    DIR *t1d = opendir(rootpath(t1_logical, t1_host, sizeof(t1_host)));
+    if (t1d) {
+        struct dirent *nde;
+        while ((nde = readdir(t1d)) != NULL) {
+            if (!is_valid_npwr(nde->d_name)) continue;
+            int seen = 0;
+            for (size_t i = 0; i < n_games; i++) {
+                if (strcmp(games[i].npwr, nde->d_name) == 0) { seen = 1; break; }
+            }
+            if (seen) continue;
+            trophy_set_t ts = {0};
+            char linked_tid[16] = {0};
+            ps4_read_trophy_set(out->uid_hex, nde->d_name, &notifs, &ts, linked_tid);
+            if (!ts.supported) {
+                trophy_set_free(&ts);
+                continue;
+            }
+            int attached = 0;
+            if (linked_tid[0] != '\0') {
+                for (size_t i = 0; i < n_games; i++) {
+                    if (strcmp(games[i].title_id, linked_tid) == 0 && games[i].npwr[0] == '\0') {
+                        memcpy(games[i].npwr, nde->d_name, 13);
+                        games[i].trophies = ts;
+                        out->trophy_games_count++;
+                        attached = 1;
+                        break;
+                    }
+                }
+            }
+            if (attached) continue;
+            if (n_games >= MAX_COLLECT_GAMES) {
+                trophy_set_free(&ts);
+                continue;
+            }
+            int any_earned = 0;
+            for (size_t j = 0; j < ts.count; j++) {
+                if (ts.items[j].earned) { any_earned = 1; break; }
+            }
+            const char *raw_name = (ts.set_name && ts.set_name[0] != '\0') ? ts.set_name : (any_earned ? nde->d_name : NULL);
+            if (!raw_name || (raw_name != nde->d_name && !is_game_name_allowed(raw_name))) {
+                trophy_set_free(&ts);
+                continue;
+            }
+            collected_game_t *g = &games[n_games++];
+            memset(g, 0, sizeof(*g));
+            memcpy(g->title_id, nde->d_name, 13);
+            memcpy(g->npwr, nde->d_name, 13);
+            snprintf(g->name, sizeof(g->name), "%s", raw_name);
+            trim_text(g->name);
+            snprintf(g->platform, sizeof(g->platform), "ps4");
+            g->trophy_only = 1;
+            g->has_cover = 0;
+            g->trophies = ts;
+            out->trophy_games_count++;
+        }
+        closedir(t1d);
+    }
+
+    /* Also collect any remaining legacy trophy sets present only in notification2.db. */
+    for (size_t ni = 0; ni < notifs.count && n_games < MAX_COLLECT_GAMES; ni++) {
+        const ps4_notif_item_t *n = &notifs.items[ni];
+        if (!n->is_legacy || !is_valid_npwr(n->npwr)) continue;
+        int seen = 0;
+        for (size_t i = 0; i < n_games; i++) {
+            if (strcmp(games[i].npwr, n->npwr) == 0) { seen = 1; break; }
+        }
+        if (seen) continue;
+        trophy_set_t ts = {0};
+        if (ps4_read_trophy_set(out->uid_hex, n->npwr, &notifs, &ts, NULL) != 0 || !ts.supported) {
+            trophy_set_free(&ts);
+            continue;
+        }
+        const char *raw_name = (ts.set_name && ts.set_name[0] != '\0') ? ts.set_name : n->npwr;
+        if (raw_name != n->npwr && !is_game_name_allowed(raw_name)) {
+            trophy_set_free(&ts);
+            continue;
+        }
+        collected_game_t *g = &games[n_games++];
+        memset(g, 0, sizeof(*g));
+        snprintf(g->title_id, sizeof(g->title_id), "%s", n->npwr);
+        snprintf(g->npwr, sizeof(g->npwr), "%s", n->npwr);
+        snprintf(g->name, sizeof(g->name), "%s", raw_name);
+        trim_text(g->name);
+        snprintf(g->platform, sizeof(g->platform), "ps4");
+        g->trophy_only = 1;
+        g->trophies = ts;
+        out->trophy_games_count++;
+    }
+    ps4_notif_free(&notifs);
+
     char captured_iso[32] = "2026-12-02T00:00:00.000Z";
     struct tm tm_cap;
     if (gmtime_r(&out->captured_at, &tm_cap)) {
@@ -1215,7 +1234,10 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
     json_buf_t prof = {0}, art = {0};
     size_t player_data_start = 0;
     int encoded = 0;
-    for (int include_details = 1; include_details >= 0; include_details--) {
+    for (int detail_mode = 2; detail_mode >= 0; detail_mode--) {
+        int include_details = (detail_mode == 2);
+        size_t max_days = detail_mode == 2 ? 400u : (detail_mode == 1 ? 180u : 90u);
+        size_t max_sess = detail_mode == 2 ? 250u : (detail_mode == 1 ? 50u : 0u);
         memset(&prof, 0, sizeof(prof));
         memset(&art, 0, sizeof(art));
         if (jb_init(&prof, 8192, 1900u * 1024u) != 0 || jb_init(&art, 1024, 128u * 1024u) != 0) {
@@ -1258,6 +1280,44 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
                 jb_puts(&prof, ",\"trophies\":");
                 write_trophy_set_json(&prof, &g->trophies, include_details);
             }
+            if (!g->trophy_only && g->history.n_days > 0 && max_days > 0) {
+                size_t start_d = g->history.n_days > max_days ? g->history.n_days - max_days : 0;
+                jb_puts(&prof, ",\"dailyPlaytime\":[");
+                for (size_t di = start_d; di < g->history.n_days; di++) {
+                    if (di > start_d) jb_putc(&prof, ',');
+                    jb_puts(&prof, "{\"date\":");
+                    jb_str(&prof, g->history.days[di].date);
+                    jb_printf(&prof, ",\"seconds\":%d}", g->history.days[di].duration_sec);
+                }
+                jb_putc(&prof, ']');
+            }
+            if (!g->trophy_only && g->history.n_sessions > 0 && max_sess > 0) {
+                size_t cnt_s = g->history.n_sessions > max_sess ? max_sess : g->history.n_sessions;
+                jb_puts(&prof, ",\"sessions\":[");
+                int first_s = 1;
+                for (size_t si = 0; si < cnt_s; si++) {
+                    const activity_session_rec_t *sr = &g->history.sessions[si];
+                    time_t ssec = (time_t)(sr->start_ms / 1000LL);
+                    time_t esec = (time_t)(sr->end_ms / 1000LL);
+                    struct tm stm, etm;
+                    if (!gmtime_r(&ssec, &stm) || !gmtime_r(&esec, &etm)) continue;
+                    char s_base[24], e_base[24];
+                    if (strftime(s_base, sizeof(s_base), "%Y-%m-%dT%H:%M:%S", &stm) == 0 ||
+                        strftime(e_base, sizeof(e_base), "%Y-%m-%dT%H:%M:%S", &etm) == 0) continue;
+                    int sms = (int)(sr->start_ms % 1000LL);
+                    int ems = (int)(sr->end_ms % 1000LL);
+                    if (sms < 0) sms = 0;
+                    if (ems < 0) ems = 0;
+                    if (!first_s) jb_putc(&prof, ',');
+                    first_s = 0;
+                    jb_printf(&prof,
+                        "{\"start\":\"%s.%03dZ\","
+                        "\"end\":\"%s.%03dZ\","
+                        "\"durationSec\":%d}",
+                        s_base, sms, e_base, ems, sr->duration_sec);
+                }
+                jb_putc(&prof, ']');
+            }
             jb_putc(&prof, '}');
 
             if (g->has_cover) {
@@ -1276,13 +1336,16 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
             encoded = 1;
             break;
         }
-        ps5stats_log("collector: payload exceeded budget (details=%d), %s",
-                     include_details, include_details ? "retrying compact mode" : "aborting");
+        ps5stats_log("collector: payload exceeded budget (mode=%d), %s",
+                     detail_mode, detail_mode > 0 ? "retrying compact mode" : "aborting");
         jb_free(&prof);
         jb_free(&art);
     }
 
-    for (size_t i = 0; i < n_games; i++) trophy_set_free(&games[i].trophies);
+    for (size_t i = 0; i < n_games; i++) {
+        trophy_set_free(&games[i].trophies);
+        activity_history_free(&games[i].history, 1);
+    }
     free(games);
 
     if (!encoded) {

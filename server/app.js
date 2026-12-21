@@ -1312,7 +1312,28 @@ async function render(editorDraft, navigating = false) {
       const result = state.activity || await memberRead(viewUrl("activity"));
       if (version !== state.renderVersion) return;
       state.activity = result;
-      pageModule.mountActivity(document.getElementById("player-activity"), result, {mode: r.page, gameHref: id => gameLink({titleId: id}, "trophies")});
+      pageModule.mountActivity(document.getElementById("player-activity"), result, {
+        mode: r.page,
+        gameHref: id => gameLink({titleId: id}, "trophies"),
+        gameDetailHref: id => gameLink({titleId: id}),
+        coverHtml: (id, wide = false) => {
+          const g = state.library.byId.get(id);
+          if (!g) return "";
+          if (wide) {
+            const w = storeArt(g, true);
+            if (w) return `<img class="recap-hero-img" src="${h(w)}" alt="">`;
+            return cover(g, "recap-hero-blur", true, true);
+          }
+          return cover(g, "");
+        },
+        platformTag: (id, fallbackPlatform) => {
+          const g = state.library.byId.get(id) || (fallbackPlatform ? { platform: fallbackPlatform } : null);
+          if (!g) return "";
+          const p = String(g.platform || "").toLowerCase();
+          return p === "ps4" || p === "ps5" ? `<span class="recap-platform" dir="ltr">${p.toUpperCase()}</span>` : "";
+        }
+      });
+      memberImages.start();
     } catch (err) {
       if (version !== state.renderVersion) return;
       if (err.status === 401) { clearPrivateState(); state.phase = "login"; render(); return; }

@@ -22,7 +22,31 @@ typedef struct {
     int sessions;
 } activity_title_t;
 
+typedef struct {
+    char date[11]; /* YYYY-MM-DD in Asia/Shanghai (UTC+8) */
+    int duration_sec;
+} activity_day_t;
+
+typedef struct {
+    int64_t start_ms;
+    int64_t end_ms;
+    int duration_sec;
+} activity_session_rec_t;
+
+typedef struct {
+    activity_day_t *days;
+    size_t n_days;
+    size_t cap_days;
+    activity_session_rec_t *sessions;
+    size_t n_sessions;
+    size_t cap_sessions;
+} activity_history_t;
+
 const char *activity_read_totals(const char *immutable_uri, uint32_t uid,
                                  activity_title_t *titles, size_t count);
+const char *activity_read_all(const char *immutable_uri, uint32_t uid,
+                              activity_title_t *titles, size_t recover_count,
+                              size_t total_count, activity_history_t *histories);
+void activity_history_free(activity_history_t *histories, size_t count);
 
 #endif

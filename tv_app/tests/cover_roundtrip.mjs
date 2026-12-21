@@ -203,7 +203,7 @@ if (benchmark) {
   assert.equal(counts.authReads, counts.batches + counts.singles + 1);
   if (small) assert.equal(counts.imageBytes, sourceBytes);
   console.log(JSON.stringify({legacy, small, corpus, sourceBytes, ...counts}));
-} else if (legacy || process.argv.includes("--compat")) {
+} else if (process.argv.includes("--compat")) {
   const test = await trial(Array.from({length: 8}, (_, i) => png(48, 48, i)));
   assert.equal(test.counts.singles, 8);
   assert.equal(test.counts.batches, 0);

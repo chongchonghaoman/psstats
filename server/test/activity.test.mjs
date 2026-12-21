@@ -20,3 +20,48 @@ test("award-only month has unknown playtime and an empty archive has no invented
   assert.equal(a.months[0].recorded,false);assert.equal(a.range.from,null);
   assert.deepEqual(buildActivity({games:[]}).months,[]);
 });
+test("sessions aggregate 24h weekday/weekend hours in Asia/Shanghai, session buckets, streaks and day top game",()=>{
+  const g1={titleId:"PPSA11111",npwr:"NPWR00001_00",name:"第一款",platform:"ps5",playtimeSec:14400,trophies:{total:5,earned:3,platinum:1}};
+  const g2={titleId:"CUSA22222",npwr:"NPWR00002_00",name:"PS4 作品",platform:"ps4",playtimeSec:3600,trophies:{total:2,earned:1,platinum:0}};
+  // 2026-08-14 Fri 13:00Z = Fri 21:00+08 (1.5h), 2026-08-15 Sat 12:30Z = Sat 20:30+08 (2.5h), 2026-08-16 Sun 06:00Z = Sun 14:00+08 (0.5h)
+  const detail={
+    PPSA11111:{
+      dailyPlaytime:[
+        {date:"2026-08-14",seconds:5400},
+        {date:"2026-08-15",seconds:9000},
+        {date:"2026-08-16",seconds:1800}
+      ],
+      sessions:[
+        {start:"2026-08-14T13:00:00.000Z",end:"2026-08-14T14:30:00.000Z",durationSec:5400},
+        {start:"2026-08-15T12:30:00.000Z",end:"2026-08-15T15:00:00.000Z",durationSec:9000}
+      ],
+      trophies:{list:[{id:0,grade:"platinum",name:"白金",earned:true,earnedAt:"2026-08-15T14:00:00.000Z"}]}
+    },
+    CUSA22222:{
+      dailyPlaytime:[{date:"2026-08-16",seconds:1800}],
+      sessions:[{start:"2026-08-16T06:00:00.000Z",end:"2026-08-16T06:30:00.000Z",durationSec:1800}],
+      trophies:{list:[]}
+    }
+  };
+  const a=buildActivity({games:[g1,g2]},detail);
+  assert.equal(a.summary.longestStreak,3);
+  assert.equal(a.summary.activeDays,3);
+  assert.equal(a.summary.recordedSeconds,18000);
+  assert.equal(a.summary.platinumTrophies,1);
+  assert.equal(a.summary.peakMonth.month,"2026-08");
+  assert.equal(a.daily[1].topTitleId,"PPSA11111");
+  assert.equal(a.daily[1].trophies,1);
+  assert.equal(a.rhythm.sessionCount,3);
+  assert.deepEqual(a.rhythm.buckets,{short:1,medium:1,long:1});
+  assert.equal(a.rhythm.weekdayHours[21],3600);
+  assert.equal(a.rhythm.weekdayHours[22],1800);
+  assert.equal(a.rhythm.weekendHours[20],1800);
+  assert.equal(a.rhythm.weekendHours[21],3600);
+  assert.equal(a.rhythm.weekendHours[22],3600);
+  assert.equal(a.rhythm.weekendHours[14],1800);
+  assert.equal(a.rhythm.peakWindow.bestWeekday,6);
+  assert.equal(a.months[0].isPeak,true);
+  assert.equal(a.months[0].platinums,1);
+  assert.equal(a.months[0].gamesCount,2);
+  assert.equal(a.months[0].mostPlayed[0].platinums,1);
+});

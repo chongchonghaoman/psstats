@@ -64,6 +64,7 @@ C
     "$TV_DIR/src/main.c" \
     "$TV_DIR/src/tv_common.c" \
     "$TV_DIR/src/collector.c" \
+    "$TV_DIR/src/trophy_ps4.c" \
     "$TV_DIR/src/activity_time.c" \
     "$TV_DIR/src/time_fields.c" \
     "$TV_DIR/src/play_clock.c" \
@@ -89,9 +90,16 @@ fi
     "$TV_DIR/tests/clock_policy.c" "$TV_DIR/src/tv_common.c" $BEARSSL_OBJS -o "$TMP_DIR/clock-policy"
 PS5STATS_ROOT="$TMP_DIR/policy" "$TMP_DIR/clock-policy"
 PS5STATS_ROOT="$TMP_DIR/policy" "$TMP_DIR/clock-policy" restart
+"$HOST_CC" -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -O2 -DHOST_TEST -pthread \
+    -I"$TV_DIR/src" -I"$REPO_DIR/payload/src" -I"$REPO_DIR/survey/external/bearssl/inc" \
+    -I"$REPO_DIR/survey/external/sqlite" -I"$REPO_DIR/companion/vendor/cjson" \
+    "$TV_DIR/tests/trophy_ps4_unit.c" "$TV_DIR/src/trophy_ps4.c" "$TV_DIR/src/tv_common.c" \
+    "$TMP_DIR/obj/cJSON.o" "$TMP_DIR/obj/sqlite3.o" $BEARSSL_OBJS -o "$TMP_DIR/trophy-ps4-unit"
+"$TMP_DIR/trophy-ps4-unit" "$TV_DIR/tests/fixtures/trptitle_ps4.dat"
 python3 "$TV_DIR/tests/activity_time.py" "$TMP_DIR/tv-host"
 python3 "$TV_DIR/tests/time_fields.py" "$TMP_DIR/tv-host"
 python3 "$TV_DIR/tests/play_clock.py" "$TMP_DIR/tv-host"
+python3 "$TV_DIR/tests/ps4_trophies.py" "$TMP_DIR/tv-host" "$TV_DIR/tests/fixtures/trptitle_ps4.dat"
 
 ROOT_DIR="$TMP_DIR/root"
 python3 "$REPO_DIR/tests/make_v1_fixtures.py" "$ROOT_DIR"
@@ -484,4 +492,11 @@ assert q["ok"] is True
 PY
 
 wait "$TV_PID"
+python3 - "$TMP_DIR/tv.log" <<'PY'
+import pathlib, sys
+log = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
+assert "[NOTIFY] PSStats: Account linked" in log, "missing pairing notification"
+assert "[NOTIFY] PSStats v" in log and "games ready" in log, "missing startup notification"
+assert "Synced games & trophies" not in log, f"unexpected sync notification in tv.log:\n{log}"
+PY
 echo "tv_app host_test OK"

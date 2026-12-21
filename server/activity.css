@@ -1,31 +1,619 @@
-.activity-view { max-width: 744px; }
-.activity-view .page-heading { margin-bottom: 22px; }
+.activity-view {
+  max-width: 744px;
+}
+.activity-view.is-recap {
+  max-width: 460px;
+  margin-inline: auto;
+  padding-bottom: 18px;
+}
+.activity-view .page-heading {
+  margin-bottom: 22px;
+}
+.activity-view.is-recap .page-heading {
+  margin-bottom: 14px;
+  align-items: center;
+}
+
+/* Timeline (preserved) */
 .award-day { margin: 23px 0; }
 .award-day h2 { font-size: 14px; font-weight: 550; color: var(--dim); padding-bottom: 8px; border-bottom: 1px solid var(--line); }
-.event-row, .recap-ranking { display: flex; align-items: center; gap: 13px; padding: 12px 0; border-bottom: 1px solid var(--soft-line); }
+.event-row { display: flex; align-items: center; gap: 13px; padding: 12px 0; border-bottom: 1px solid var(--soft-line); }
 .event-cup { display: grid; flex: none; place-items: center; width: 44px; height: 44px; background: var(--panel-2); border-radius: 9px; }
 .event-copy { display: grid; flex: 1; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
-.event-copy small, .event-row time, .recap-header small, .play-calendar p, .recap-ranking span { color: var(--dim); font-size: 13px; }
-.event-row time, .recap-ranking span { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.recap-header { display: flex; align-items: center; justify-content: space-between; gap: 9px; flex-wrap: wrap; }
-.recap-header label { display: flex; gap: 9px; align-items: center; }
-.recap-header select { background: var(--panel); padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; }
-.recap-numbers { display: grid; grid-template-columns: 1.5fr 1fr 1fr; margin: 20px 0; padding: 18px 0; border-block: 1px solid var(--line); gap: 10px; }
-.recap-numbers dt { color: var(--dim); font-size: 13px; }
-.recap-numbers dd { font-size: clamp(18px,3.5vw,26px); font-weight: 600; margin-top: 5px; }
-.recap-section { font-size: 19px; margin: 24px 0 10px; }
-.cal-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 5px; max-width: 480px; text-align: center; direction: inherit; }
-html[dir="rtl"] .cal-grid { direction: rtl; }
-.cal-grid small { color: var(--dim); padding-bottom: 4px; }
-.weekday-narrow { display:none; }
-@media (max-width:480px) {
-  [dir="rtl"] .weekday-short { display:none; }
-  [dir="rtl"] .weekday-narrow { display:inline; }
-}
-.cal-day { border-radius: 5px; padding: 5px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
-.cal-day.missing { border: 1px dashed var(--line); color: var(--dim); }
-.cal-day.zero { background: var(--panel-2); }
-.cal-day.low { background: #c5e5ff; color: #142236; }.cal-day.mid { background: #71b5ef; color: #101e2c; }.cal-day.high { background: #075bb5; color: white; }
-.play-calendar p { margin-top: 8px; }.recap-ranking b { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.event-copy small, .event-row time { color: var(--dim); font-size: 13px; }
+.event-row time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Profile shortcuts */
 .profile-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0 20px; color: var(--ink); font-size: 13px; }
 .profile-shortcuts a { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 12px; background: var(--panel); border: 0.5px solid var(--sep); font-weight: 500; }
+
+/* Minimalist Mobile Recap */
+.recap-scope-btn {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  color: var(--blue);
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: transform 150ms var(--ios-ease), background-color 150ms ease;
+}
+.recap-scope-btn:active { transform: scale(0.96); background: var(--fill); }
+
+.recap-feed {
+  display: grid;
+  gap: 16px;
+}
+
+.recap-card {
+  background: var(--panel);
+  border: 0.5px solid var(--sep);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+[data-theme="playstation"] .recap-card {
+  border-radius: 10px;
+  border-color: #eceef2;
+}
+
+/* Card 1: Clean PlayStation Hero */
+.recap-hero {
+  position: relative;
+  isolation: isolate;
+}
+.recap-hero-backdrop {
+  position: relative;
+  height: 132px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 65% 15%, rgba(77, 163, 255, 0.28), rgba(16, 22, 34, 0.95) 72%);
+}
+[data-theme="light"] .recap-hero-backdrop,
+[data-theme="playstation"] .recap-hero-backdrop {
+  background: radial-gradient(ellipse at 65% 15%, rgba(0, 105, 183, 0.16), rgba(242, 244, 248, 0.96) 72%);
+}
+.recap-hero-img,
+.recap-hero-blur,
+.recap-hero-blur.cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  display: block;
+  z-index: 0;
+}
+.recap-hero-img {
+  object-fit: cover;
+  object-position: center 28%;
+  transform: scale(1.02);
+}
+.recap-hero-blur img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 35%;
+  filter: blur(18px);
+  transform: scale(1.18);
+  opacity: 0.72;
+}
+.recap-hero-blur .cover-fallback {
+  display: none;
+}
+.recap-hero-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(180deg, rgba(11, 12, 14, 0.12) 0%, rgba(23, 24, 28, 0.84) 68%, var(--panel) 100%);
+}
+[data-theme="light"] .recap-hero-backdrop::after,
+[data-theme="playstation"] .recap-hero-backdrop::after {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.88) 68%, var(--panel) 100%);
+}
+.recap-hero-body {
+  position: relative;
+  z-index: 2;
+  margin-top: -52px;
+  padding: 0 16px 16px;
+}
+.recap-hero-eyebrow {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--blue);
+}
+.recap-hero-hours {
+  margin-top: 3px;
+  font-size: clamp(30px, 9vw, 40px);
+  line-height: 1.08;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+[data-theme="playstation"] .recap-hero-hours {
+  font-weight: 350;
+}
+.recap-hero-insight {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--dim);
+  line-height: 1.45;
+}
+.recap-hero-insight strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.recap-hero-metrics {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 0.5px solid var(--sep);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.recap-metric-col {
+  display: grid;
+  gap: 3px;
+  padding-inline: 10px;
+  position: relative;
+  min-width: 0;
+}
+.recap-metric-col:first-child { padding-inline-start: 0; }
+.recap-metric-col:last-child { padding-inline-end: 0; }
+.recap-metric-col + .recap-metric-col::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  top: 4px;
+  bottom: 4px;
+  width: 0.5px;
+  background: var(--sep);
+}
+.recap-metric-col dt {
+  font-size: 11.5px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recap-metric-col dd {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+[data-theme="playstation"] .recap-metric-col dd {
+  font-weight: 500;
+}
+
+/* Shared Card Header */
+.recap-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px 16px 0;
+}
+.recap-card-title h2 {
+  font-size: 16.5px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+[data-theme="playstation"] .recap-card-title h2 {
+  font-weight: 400;
+  font-size: 17.5px;
+}
+.recap-card-title p {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--dim);
+}
+.recap-head-pill {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(77, 163, 255, 0.14);
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+[data-theme="light"] .recap-head-pill,
+[data-theme="playstation"] .recap-head-pill {
+  background: rgba(0, 105, 183, 0.10);
+}
+
+/* Card 2: Single 24h Curve + Bare Stacked Bar */
+.recap-mini-segments {
+  display: inline-flex;
+  padding: 2.5px;
+  border-radius: 9px;
+  background: var(--fill-2);
+  gap: 2px;
+  flex: none;
+}
+.recap-mini-segments button {
+  min-height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--dim);
+  transition: background-color 180ms var(--ios-ease), color 180ms var(--ios-ease);
+}
+.recap-mini-segments button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+[data-theme="light"] .recap-mini-segments button[aria-pressed="true"],
+[data-theme="playstation"] .recap-mini-segments button[aria-pressed="true"] {
+  background: #ffffff;
+}
+
+.recap-rhythm-wrap {
+  padding: 14px 16px 16px;
+  display: grid;
+  gap: 16px;
+}
+.recap-curve-area {
+  display: grid;
+  gap: 5px;
+}
+.recap-curve-svg {
+  width: 100%;
+  height: 100px;
+  display: block;
+  overflow: visible;
+}
+.recap-curve-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.recap-curve-keyrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--dim);
+  margin-top: 2px;
+}
+.recap-curve-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+.recap-curve-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.recap-line-swatch {
+  width: 12px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: var(--blue);
+}
+.recap-line-swatch.is-dashed {
+  background: repeating-linear-gradient(90deg, var(--dim) 0 4px, transparent 4px 6px);
+  height: 2px;
+}
+
+.recap-pace-section {
+  border-top: 0.5px solid var(--sep);
+  padding-top: 14px;
+  display: grid;
+  gap: 10px;
+}
+.recap-pace-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.recap-pace-header h3 { font-size: 14px; font-weight: 600; }
+.recap-pace-header span { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.recap-stacked-bar {
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  gap: 2px;
+  background: var(--fill-2);
+}
+.recap-stacked-bar > span { height: 100%; }
+.recap-seg-deep { background: var(--blue); }
+.recap-seg-std { background: rgba(77, 163, 255, 0.54); }
+.recap-seg-short { background: rgba(151, 155, 166, 0.40); }
+[data-theme="light"] .recap-seg-std,
+[data-theme="playstation"] .recap-seg-std { background: rgba(0, 105, 183, 0.48); }
+
+.recap-pace-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.recap-pace-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.recap-pace-stat strong { color: var(--ink); font-weight: 600; }
+.recap-pace-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+
+/* Card 3: Bare-Grid Monthly Calendar */
+.recap-month-pills {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 14px 16px 2px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.recap-month-pills::-webkit-scrollbar { display: none; }
+.recap-month-pill {
+  scroll-snap-align: center;
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dim);
+  transition: background-color 180ms var(--ios-ease), color 180ms var(--ios-ease), border-color 180ms ease;
+}
+.recap-month-pill[aria-selected="true"] {
+  background: rgba(77, 163, 255, 0.14);
+  border-color: var(--blue);
+  color: var(--blue);
+  font-weight: 600;
+}
+[data-theme="light"] .recap-month-pill[aria-selected="true"],
+[data-theme="playstation"] .recap-month-pill[aria-selected="true"] {
+  background: rgba(0, 105, 183, 0.10);
+}
+.recap-peak-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+
+.recap-cal-stage {
+  padding: 12px 16px 16px;
+  display: grid;
+  gap: 10px;
+}
+.recap-cal-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.recap-cal-meta strong { font-size: 14.5px; font-weight: 600; color: var(--ink); }
+.recap-cal-meta span { font-size: 12.5px; color: var(--dim); }
+
+.recap-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--dim);
+  padding-top: 2px;
+}
+.recap-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.recap-cal-day {
+  position: relative;
+  height: 38px;
+  border-radius: 10px;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dim);
+  opacity: 0.62;
+  font-variant-numeric: tabular-nums;
+  transition: transform 140ms var(--ios-spring), box-shadow 140ms ease;
+}
+.recap-cal-day.is-blank { pointer-events: none; }
+.recap-cal-day.has-activity {
+  opacity: 1;
+  font-weight: 600;
+  color: var(--ink);
+}
+.recap-cal-day[data-level="1"] { background: rgba(77, 163, 255, 0.22); }
+.recap-cal-day[data-level="2"] { background: rgba(77, 163, 255, 0.46); }
+.recap-cal-day[data-level="3"] { background: rgba(77, 163, 255, 0.74); color: #08121f; }
+.recap-cal-day[data-level="4"] { background: #4da3ff; color: #08121f; }
+[data-theme="light"] .recap-cal-day[data-level="1"],
+[data-theme="playstation"] .recap-cal-day[data-level="1"] { background: rgba(0, 105, 183, 0.14); }
+[data-theme="light"] .recap-cal-day[data-level="2"],
+[data-theme="playstation"] .recap-cal-day[data-level="2"] { background: rgba(0, 105, 183, 0.34); }
+[data-theme="light"] .recap-cal-day[data-level="3"],
+[data-theme="playstation"] .recap-cal-day[data-level="3"] { background: rgba(0, 105, 183, 0.68); color: #ffffff; }
+[data-theme="light"] .recap-cal-day[data-level="4"],
+[data-theme="playstation"] .recap-cal-day[data-level="4"] { background: var(--blue); color: #ffffff; }
+
+.recap-cal-day.is-selected {
+  opacity: 1;
+  box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--blue);
+  z-index: 2;
+}
+.recap-trophy-dot {
+  position: absolute;
+  bottom: 4px;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: #f5b942;
+}
+[data-theme="light"] .recap-trophy-dot,
+[data-theme="playstation"] .recap-trophy-dot {
+  background: #c98300;
+}
+.recap-cal-day[data-level="4"] .recap-trophy-dot {
+  background: #ffffff;
+}
+
+.recap-day-readout {
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--fill-2);
+  font-size: 12.5px;
+  color: var(--dim);
+}
+.recap-day-readout strong { color: var(--ink); font-weight: 600; }
+.recap-day-readout-award { font-weight: 600; white-space: nowrap; color: #f5b942; }
+[data-theme="light"] .recap-day-readout-award,
+[data-theme="playstation"] .recap-day-readout-award { color: #c98300; }
+
+/* Card 4: Highlights List */
+.recap-game-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  border-top: 0.5px solid var(--sep);
+}
+.recap-game-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  position: relative;
+}
+.recap-game-row:active { background: var(--press); }
+.recap-game-row + .recap-game-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  inset-inline-start: 78px;
+  inset-inline-end: 16px;
+  height: 0.5px;
+  background: var(--sep);
+}
+.recap-game-cover {
+  width: 50px;
+  height: 50px;
+  border-radius: 11px;
+  flex: none;
+}
+.recap-game-cover .cover {
+  width: 50px;
+  height: 50px;
+  border-radius: 11px;
+}
+.recap-game-main { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.recap-game-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.recap-game-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.recap-game-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.recap-platform {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1.5px 5px;
+  border-radius: 4px;
+  background: var(--fill);
+  color: var(--dim);
+}
+.recap-game-hours {
+  flex: none;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.recap-game-bottom {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.recap-game-track {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  overflow: hidden;
+}
+.recap-game-fill { display: block; height: 100%; border-radius: 999px; background: var(--blue); }
+.recap-game-meta {
+  flex: none;
+  font-size: 11.5px;
+  color: var(--dim);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.recap-footer-link {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 13px 16px;
+  border-top: 0.5px solid var(--sep);
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 500;
+}
+.recap-footer-link:active { background: var(--press); }
+
+.recap-fade-swap { animation: recapFadeUp 220ms var(--ios-ease); }
+@keyframes recapFadeUp {
+  from { opacity: 0.4; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .recap-fade-swap { animation: none; }
+  .recap-scope-btn, .recap-mini-segments button, .recap-month-pill, .recap-cal-day { transition: none; }
+}

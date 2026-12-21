@@ -709,7 +709,6 @@ static void perform_sync_step(unsigned owner, int mode) {
             }
             profile_ok = 1;
             ps5stats_log("cloud_sync: synced %d games (with trophies)", games_cnt);
-            tv_notify("PSStats: Synced games & trophies");
         } else if (status == 401 || status == 403) {
             clear_linked_state_locked("连接已在手机端解绑");
             ps5stats_log("cloud_sync: token revoked (%d)", status);

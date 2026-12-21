@@ -11,6 +11,10 @@
 #define MAX_SESSIONS 30000 /* distinct session budget, not raw records */
 #define BUCKETS 65536u
 #define MAX_SESSION_SECONDS 86400
+#define SHANGHAI_OFFSET_MS  (8LL * 3600LL * 1000LL)
+#define DAY_MS              (86400LL * 1000LL)
+#define MIN_HISTORY_MS      1356998400000LL /* 2013-01-01T00:00:00Z */
+#define MAX_HISTORY_MS      4102444800000LL /* 2100-01-01T00:00:00Z */
 #define READ_BUDGET_SEC 10
 #define SESSION_FILTER "event_id IN ('ApplicationSessionStart','ApplicationSessionEnd'," \
                        "'ApplicationSessionEndBi','ApplicationSessionCrash') "
@@ -283,8 +287,121 @@ static int session_seconds(const session_t *s, int *source) {
     return !s->multi && elapsed > 0 && elapsed <= MAX_SESSION_SECONDS ? (int)elapsed : 0;
 }
 
-const char *activity_read_totals(const char *uri, uint32_t uid, activity_title_t *titles, size_t count) {
-    if (!count) return "not_needed";
+static int cmp_day_asc(const void *a, const void *b) {
+    const activity_day_t *da = (const activity_day_t *)a;
+    const activity_day_t *db = (const activity_day_t *)b;
+    return strcmp(da->date, db->date);
+}
+
+static int cmp_session_desc(const void *a, const void *b) {
+    const activity_session_rec_t *sa = (const activity_session_rec_t *)a;
+    const activity_session_rec_t *sb = (const activity_session_rec_t *)b;
+    if (sa->end_ms != sb->end_ms) return sa->end_ms < sb->end_ms ? 1 : -1;
+    if (sa->start_ms != sb->start_ms) return sa->start_ms < sb->start_ms ? 1 : -1;
+    return 0;
+}
+
+static void format_shanghai_day(int64_t day_start_utc_ms, char out[11]) {
+    time_t t = (time_t)((day_start_utc_ms + SHANGHAI_OFFSET_MS) / 1000LL);
+    struct tm tm_utc;
+    if (!gmtime_r(&t, &tm_utc) || strftime(out, 11, "%Y-%m-%d", &tm_utc) == 0) {
+        out[0] = '\0';
+    }
+}
+
+static void add_history_day(activity_history_t *h, const char date[11], int seg_sec) {
+    if (!h || !date[0] || seg_sec <= 0) return;
+    for (size_t i = 0; i < h->n_days; i++) {
+        if (strcmp(h->days[i].date, date) == 0) {
+            int sum = h->days[i].duration_sec + seg_sec;
+            h->days[i].duration_sec = sum > MAX_SESSION_SECONDS ? MAX_SESSION_SECONDS : sum;
+            return;
+        }
+    }
+    if (h->n_days == h->cap_days) {
+        size_t nc = h->cap_days ? h->cap_days * 2 : 16;
+        activity_day_t *p = (activity_day_t *)realloc(h->days, nc * sizeof(*p));
+        if (!p) return;
+        h->days = p;
+        h->cap_days = nc;
+    }
+    activity_day_t *d = &h->days[h->n_days++];
+    memcpy(d->date, date, 11);
+    d->duration_sec = seg_sec > MAX_SESSION_SECONDS ? MAX_SESSION_SECONDS : seg_sec;
+}
+
+static void add_history_session(activity_history_t *h, int64_t start_ms, int64_t end_ms, int sec) {
+    if (!h || sec <= 0) return;
+    if (h->n_sessions == h->cap_sessions) {
+        size_t nc = h->cap_sessions ? h->cap_sessions * 2 : 16;
+        activity_session_rec_t *p = (activity_session_rec_t *)realloc(h->sessions, nc * sizeof(*p));
+        if (!p) return;
+        h->sessions = p;
+        h->cap_sessions = nc;
+    }
+    h->sessions[h->n_sessions++] = (activity_session_rec_t){
+        .start_ms = start_ms,
+        .end_ms = end_ms,
+        .duration_sec = sec > MAX_SESSION_SECONDS ? MAX_SESSION_SECONDS : sec
+    };
+}
+
+static void record_session_history(activity_history_t *h, const session_t *s, int seconds) {
+    if (!h || seconds <= 0) return;
+    int64_t end_ms = s->end;
+    if (end_ms < MIN_HISTORY_MS || end_ms > MAX_HISTORY_MS) return;
+
+    int64_t start_ms = s->start ? s->start : rtc_start_ms(s->id);
+    int64_t sec_capped = seconds > MAX_SESSION_SECONDS ? MAX_SESSION_SECONDS : seconds;
+    if (start_ms < MIN_HISTORY_MS || start_ms > end_ms) {
+        start_ms = end_ms - sec_capped * 1000LL;
+    }
+    if (start_ms < MIN_HISTORY_MS) return;
+
+    add_history_session(h, start_ms, end_ms, (int)sec_capped);
+
+    int64_t span_ms = end_ms - start_ms;
+    int64_t cursor_ms = start_ms;
+    int remaining = (int)sec_capped;
+    int steps = 0;
+    while (cursor_ms < end_ms && remaining > 0 && steps++ < 4) {
+        int64_t shifted = cursor_ms + SHANGHAI_OFFSET_MS;
+        int64_t day_idx = shifted >= 0 ? shifted / DAY_MS : -((-shifted + DAY_MS - 1) / DAY_MS);
+        int64_t day_start = day_idx * DAY_MS - SHANGHAI_OFFSET_MS;
+        int64_t next_day = day_start + DAY_MS;
+        int64_t seg_end = end_ms < next_day ? end_ms : next_day;
+        int seg_sec;
+        if (seg_end >= end_ms || span_ms <= 0) {
+            seg_sec = remaining;
+        } else {
+            seg_sec = (int)(((int64_t)sec_capped * (seg_end - cursor_ms) + span_ms / 2) / span_ms);
+            if (seg_sec < 0) seg_sec = 0;
+            if (seg_sec > remaining) seg_sec = remaining;
+        }
+        if (seg_sec > 0) {
+            char date_str[11];
+            format_shanghai_day(day_start, date_str);
+            add_history_day(h, date_str, seg_sec);
+        }
+        remaining -= seg_sec;
+        cursor_ms = next_day;
+    }
+}
+
+void activity_history_free(activity_history_t *histories, size_t count) {
+    if (!histories) return;
+    for (size_t i = 0; i < count; i++) {
+        free(histories[i].days);
+        free(histories[i].sessions);
+        memset(&histories[i], 0, sizeof(histories[i]));
+    }
+}
+
+const char *activity_read_all(const char *uri, uint32_t uid, activity_title_t *titles,
+                              size_t recover_count, size_t total_count,
+                              activity_history_t *histories) {
+    if (!total_count) return "not_needed";
+    if (recover_count > total_count) recover_count = total_count;
     if (!uid || uid == 255 || uid == UINT32_MAX) return "no_user";
     sqlite3 *db = NULL;
     sqlite3_stmt *rows = NULL;
@@ -311,7 +428,7 @@ const char *activity_read_totals(const char *uri, uint32_t uid, activity_title_t
     while ((rc = sqlite3_step(rows)) == SQLITE_ROW) {
         if (++seen % 256 == 0 && expired(&deadline)) { status = "limited"; goto done; }
         activity_event_t event = {0};
-        if (!read_event(rows, uid, titles, count, &event)) continue;
+        if (!read_event(rows, uid, titles, total_count, &event)) continue;
         session_t *session = session_key(sessions,event.title,event.id,1);
         if (!session) { status = "limited"; goto done; }
         accumulate(session,&event);
@@ -321,7 +438,7 @@ const char *activity_read_totals(const char *uri, uint32_t uid, activity_title_t
     for (size_t i = 0; i < sessions->used; ++i) {
         const session_t *s = &sessions->items[i];
         if (!s->priority || s->personal >= 0 || s->multi) continue;
-        rc = mark_shared_keys(db, slots, uid, titles, count, sessions);
+        rc = mark_shared_keys(db, slots, uid, titles, total_count, sessions);
         if (rc == SQLITE_INTERRUPT) status = "limited";
         if (rc != SQLITE_DONE) goto done;
         break;
@@ -332,11 +449,26 @@ const char *activity_read_totals(const char *uri, uint32_t uid, activity_title_t
         int source = 0;
         int seconds = session_seconds(s, &source);
         if (seconds > 0) {
-            activity_title_t *title = &titles[s->title];
-            title->seconds += seconds;
-            title->by_source[source] += seconds;
-            title->sessions++;
-            status = "ok";
+            if ((size_t)s->title < recover_count) {
+                activity_title_t *title = &titles[s->title];
+                title->seconds += seconds;
+                title->by_source[source] += seconds;
+                title->sessions++;
+                status = "ok";
+            }
+            if (histories) {
+                record_session_history(&histories[s->title], s, seconds);
+            }
+        }
+    }
+    if (histories) {
+        for (size_t i = 0; i < total_count; i++) {
+            if (histories[i].n_days > 1) {
+                qsort(histories[i].days, histories[i].n_days, sizeof(activity_day_t), cmp_day_asc);
+            }
+            if (histories[i].n_sessions > 1) {
+                qsort(histories[i].sessions, histories[i].n_sessions, sizeof(activity_session_rec_t), cmp_session_desc);
+            }
         }
     }
 done:
@@ -344,4 +476,8 @@ done:
     sqlite3_finalize(rows);
     if (db) sqlite3_close(db);
     return status;
+}
+
+const char *activity_read_totals(const char *uri, uint32_t uid, activity_title_t *titles, size_t count) {
+    return activity_read_all(uri, uid, titles, count, count, NULL);
 }

@@ -48,9 +48,9 @@ function cleanAward(t) {
 function cleanTrophies(t) {
   check(t && typeof t.supported === "boolean");
   if (!t.supported) return {supported: false, total: 0, earned: 0, list: []};
-  const list = rows(t.list, 400).map(cleanAward);
+  const list = rows(t.list, 600).map(cleanAward);
   check(new Set(list.map(r => r.id)).size === list.length);
-  const total = integer(t.total ?? list.length, 400);
+  const total = integer(t.total ?? list.length, 600);
   check(total >= list.length);
   const confirmed = list.filter(r => r.earned);
   const earned = integer(t.earned ?? confirmed.length, total);
@@ -78,12 +78,12 @@ export function exportGame(game) {
   if (game.trophyOnly === true || packId.test(id)) out.trophyOnly = true;
   if (game.trophies != null) out.trophies = cleanTrophies(game.trophies);
   if (game.dailyPlaytime != null) {
-    const daily = rows(game.dailyPlaytime, 90).map(r => ({date: day(r.date), seconds: integer(r.seconds, 86400)}));
+    const daily = rows(game.dailyPlaytime, 730).map(r => ({date: day(r.date), seconds: integer(r.seconds, 86400)}));
     check(new Set(daily.map(d => d.date)).size === daily.length);
     out.dailyPlaytime = daily.sort((a,b) => a.date.localeCompare(b.date));
   }
   if (game.sessions != null) {
-    out.sessions = rows(game.sessions, 200).map(r => {
+    out.sessions = rows(game.sessions, 1000).map(r => {
       const start = instant(r.start), end = instant(r.end);
       check(start && end && end >= start);
       return {start, end, durationSec: integer(r.durationSec, 86400)};
@@ -132,9 +132,14 @@ export function normalizeProfile(input) {
   return result;
 }
 function trophySummary(t) {
-  const counts = t.counts || {platinum: 0, gold: 0, silver: 0, bronze: 0};
+  const stored = t.counts || {platinum: 0, gold: 0, silver: 0, bronze: 0};
+  const sumStored = grades.reduce((s, g) => s + (stored[g] || 0), 0);
+  const earnedRows = Array.isArray(t.list) ? t.list.filter(r => r.earned) : [];
+  const resolved = Object.fromEntries(grades.map(g => [g, earnedRows.filter(r => r.grade === g).length]));
+  const sumResolved = grades.reduce((s, g) => s + resolved[g], 0);
+  const counts = sumResolved > sumStored ? resolved : stored;
   return {supported: t.supported, earned: t.earned, total: t.total, ...counts,
-    hasPlatinum: t.list.some(r => r.grade === "platinum") || counts.platinum > 0,
+    hasPlatinum: (Array.isArray(t.list) && t.list.some(r => r.grade === "platinum")) || counts.platinum > 0,
     progress: t.total ? Math.round(t.earned * 100 / t.total) : 0};
 }
 export function resolveCoverHash(g, covers) {

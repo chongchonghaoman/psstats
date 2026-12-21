@@ -6,6 +6,8 @@ import { MAX_PROFILE_BYTES, normalizeProfile } from "./memberProfile.js";
 import { readDeviceHistory } from "./memberStore.js";
 import { clockStream, recoverClock, validateClockUpgrade } from "./clockRecovery.js";
 import { resolveStore } from "./store.js";
+import { attachTrophyMetadata } from "./trophies/catalog.js";
+import { validPack } from "./trophies/psray.js";
 
 const digest = data => createHash("sha256").update(data).digest("hex");
 const fail = (code,error) => privateJsonResponse(code,{ok:false,error});
@@ -70,6 +72,85 @@ function keepAwards(old,fresh) {
   return {supported:true,total,earned:count,counts,list:all.filter(t=>t.earned || locked-- > 0)};
 }
 
+function mergeDailyPlaytime(oldRows, freshRows) {
+  if (!freshRows?.length) return oldRows;
+  const byDay = new Map();
+  for (const row of oldRows || []) byDay.set(row.date, row.seconds);
+  for (const row of freshRows) {
+    const prev = byDay.get(row.date) || 0;
+    if (row.seconds > prev) byDay.set(row.date, row.seconds);
+  }
+  return [...byDay].sort(([a], [b]) => a.localeCompare(b))
+    .slice(-730).map(([date, seconds]) => ({date, seconds}));
+}
+
+function mergeSessions(oldRows, freshRows) {
+  if (!freshRows?.length) return oldRows;
+  const bySpan = new Map();
+  for (const row of [...(oldRows || []), ...freshRows]) {
+    const key = `${row.start}|${row.end}`;
+    const prev = bySpan.get(key);
+    if (!prev || row.durationSec > prev.durationSec) bySpan.set(key, row);
+  }
+  return [...bySpan.values()].sort((a, b) => b.end.localeCompare(a.end)).slice(0, 1000);
+}
+
+function needsCatalogEnrich(game) {
+  const tr = game.trophies;
+  if (!tr?.supported || !validPack(game.npwr) || !Array.isArray(tr.list)) return false;
+  if (game.trophyOnly && /^NPWR\d{5}_\d{2}$/.test(String(game.name || ""))) return true;
+  if (tr.list.some(t => t.grade === "unknown" || (t.earned && !t.name))) return true;
+  const sumCounts = ["platinum", "gold", "silver", "bronze"].reduce((s, g) => s + (Number(tr.counts?.[g]) || 0), 0);
+  return sumCounts < (Number(tr.earned) || 0);
+}
+
+async function enrichMergedGames(games, store, nowMs, {enrichCatalog = false, fetchImpl = fetch} = {}) {
+  const targets = games.map((g, idx) => needsCatalogEnrich(g) ? idx : -1).filter(i => i >= 0);
+  if (!targets.length) return;
+  const batchLimit = enrichCatalog ? 8 : targets.length;
+  for (let off = 0; off < Math.min(targets.length, batchLimit); off += 4) {
+    const slice = targets.slice(off, off + 4);
+    await Promise.all(slice.map(async idx => {
+      try {
+        const enriched = await attachTrophyMetadata(games[idx], store, {now: nowMs, cachedOnly: !enrichCatalog, fetchImpl});
+        const t = enriched.trophies;
+        if (!t?.list) return;
+        const cleanList = t.list.slice(0, 600).map(a => {
+          const item = {id: a.id, grade: a.grade || "unknown", earned: Boolean(a.earned)};
+          if (a.name) item.name = String(a.name).slice(0, 512);
+          if (a.detail) item.detail = String(a.detail).slice(0, 4096);
+          if (item.earned && a.earnedAt) item.earnedAt = a.earnedAt;
+          if (a.hidden === true) item.hidden = true;
+          return item;
+        });
+        const nextTrophies = {
+          supported: true,
+          earned: Math.min(Number(t.earned) || cleanList.filter(r => r.earned).length, Number(t.total) || cleanList.length),
+          total: Math.max(Number(t.total) || 0, cleanList.length),
+          ...(t.counts ? {counts: t.counts} : {}),
+          list: cleanList,
+        };
+        games[idx] = {...games[idx], name: enriched.name || games[idx].name, trophies: nextTrophies};
+      } catch {
+        /* Never fail a console sync if external catalog lookup is offline or slow. */
+      }
+    }));
+  }
+}
+
+function compactSessionsToFit(profile) {
+  for (const limit of [200, 50, 0]) {
+    if (Buffer.byteLength(JSON.stringify(profile)) <= MAX_PROFILE_BYTES) return true;
+    for (const g of profile.games) {
+      if (Array.isArray(g.sessions) && g.sessions.length > limit) {
+        if (limit === 0) delete g.sessions;
+        else g.sessions = g.sessions.slice(0, limit);
+      }
+    }
+  }
+  return Buffer.byteLength(JSON.stringify(profile)) <= MAX_PROFILE_BYTES;
+}
+
 function combine(previous, incoming, saved) {
   const games = new Map((previous?.games || []).map(g=>[g.titleId,g]));
   const marks = {...saved};
@@ -81,7 +162,10 @@ function combine(previous, incoming, saved) {
     const row = {...old,...game};
     if (old && !old.trophyOnly) delete row.trophyOnly;
     if (old?.lastPlayed && (!game.lastPlayed || old.lastPlayed > game.lastPlayed)) row.lastPlayed=old.lastPlayed;
-    for (const key of ["dailyPlaytime","sessions"]) if (old?.[key]) row[key]=old[key];
+    const daily = mergeDailyPlaytime(old?.dailyPlaytime, game.dailyPlaytime);
+    if (daily) row.dailyPlaytime = daily; else delete row.dailyPlaytime;
+    const sess = mergeSessions(old?.sessions, game.sessions);
+    if (sess) row.sessions = sess; else delete row.sessions;
     const awards = keepAwards(old?.trophies,game.trophies);
     if (awards) row.trophies=awards;
     const base = old?.playtimeSec || 0;
@@ -126,7 +210,7 @@ async function keys(store,prefix) {
   return out.sort().reverse();
 }
 
-async function commit(store,auth,incoming,binding,nowMs,recheck) {
+async function commit(store,auth,incoming,binding,nowMs,recheck,enrichOpts={}) {
   const base="members/"+auth.id+"/";
   const prefix=base+"profiles/";
   // Only the sole visible contender may write for this account. Other
@@ -156,10 +240,11 @@ async function commit(store,auth,incoming,binding,nowMs,recheck) {
     const doc=combine(previous,incoming,same ? parent.marks : {});
     doc.binding=binding;
     const review=await recoverClock({store,account:auth,keys:before,previous,parent,incoming,doc,same,stream});
+    await enrichMergedGames(doc.profile.games, store, nowMs, enrichOpts);
     const stamp=Math.max(nowMs,previous ? Date.parse(previous.capturedAt)+1 : 0,
       ...before.filter(k=>/^\d{13}-/.test(k.slice(prefix.length))).map(k=>Number(k.slice(prefix.length,prefix.length+13))+1));
     doc.profile.capturedAt=new Date(stamp).toISOString();
-    if (doc.profile.games.length>500 || Buffer.byteLength(JSON.stringify(doc.profile))>MAX_PROFILE_BYTES)
+    if (doc.profile.games.length>500 || !compactSessionsToFit(doc.profile))
       return fail(413,"archive_too_large");
     try {
       const checked=normalizeProfile(doc.profile);
@@ -188,12 +273,12 @@ async function commit(store,auth,incoming,binding,nowMs,recheck) {
   } finally { await store.delete(mine); }
 }
 
-async function saveDevice(request,env,store,account,incoming,raw,nowMs) {
+async function saveDevice(request,env,store,account,incoming,raw,nowMs,enrichOpts={}) {
   const binding=digest("psstats-clock-v1/"+request.headers.get("authorization"));
   const response=await commit(store,account,incoming,binding,nowMs,async()=>{
     const check=await authenticateDevice(request,env,store,nowMs);
     return check.ok && check.account.id===account.id;
-  });
+  },enrichOpts);
   if (response.ok && raw) {
     try { await recordSyncedDiagnostics(store,account,raw,incoming.profile,nowMs); }
     catch { /* Never retry a committed merge just for a support report. */ }
@@ -210,7 +295,7 @@ export async function mergeOlderDevice(request,env,store,account,profile,raw,now
   return saveDevice(request,env,store,account,incoming,raw,nowMs);
 }
 
-export async function handleDeviceMerge(request,env,source,now=Date.now) {
+export async function handleDeviceMerge(request,env,source,now=Date.now,enrichOpts={}) {
   if (request.method!=="POST") return privateJsonResponse(405,{error:"method_not_allowed"},{Allow:"POST"});
   const store=resolveStore(source);
   const auth=await authenticateDevice(request,env,store,now);
@@ -226,5 +311,5 @@ export async function handleDeviceMerge(request,env,source,now=Date.now) {
   const captured=Date.parse(incoming.profile.capturedAt);
   if (captured<Date.UTC(2020,0,1) || captured>nowMs+60000 || nowMs-captured>300000)
     incoming.profile.capturedAt=new Date(nowMs).toISOString();
-  return saveDevice(request,env,store,auth.account,incoming,raw,nowMs);
+  return saveDevice(request,env,store,auth.account,incoming,raw,nowMs,enrichOpts);
 }
