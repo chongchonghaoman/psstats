@@ -1206,7 +1206,7 @@ async function render(editorDraft, navigating = false) {
     history.replaceState(null, "", r.code ? "#/connect/" + r.code : "#/play");
     return render();
   }
-  if (overview && !overview.complete && ["games", "stats", "trophies", "search", "store", "game"].includes(r.page)) {
+  if (overview && !overview.complete && ["games", "stats", "trophies", "search", "store", "game", "recap", "timeline"].includes(r.page)) {
     appEl.innerHTML = shell(r.page, loading(t("ui.loadingProfile")));
     try {
       await loadOverview(false, null, true);
