@@ -75,18 +75,20 @@ for (const [name, bytes] of files) {
   await publish(root.slice(1) + name, contents);
 }
 
-const dependencies = new Set();
-function entryImports(output) {
+function collectImports(output, {dynamic = false} = {}, seen = new Set()) {
   for (const item of js.metafile.outputs[output].imports) {
-    if (item.kind !== "import-statement" || item.external || dependencies.has(item.path)) continue;
-    dependencies.add(item.path);
-    entryImports(item.path);
+    if (item.external || seen.has(item.path)) continue;
+    if (!dynamic && item.kind !== "import-statement") continue;
+    seen.add(item.path);
+    collectImports(item.path, {dynamic}, seen);
   }
+  return [...seen];
 }
-entryImports("bundle/app.js");
-const critical = [...dependencies].map(file => root + path.basename(file));
+const critical = collectImports("bundle/app.js").map(file => root + path.basename(file));
+const shellModules = collectImports("bundle/app.js", {dynamic: true}).map(file => root + path.basename(file));
 const guestEntry = Object.entries(js.metafile.outputs).find(([, output]) => output.entryPoint === "member-ui.js")[0];
 const guestModule = root + path.basename(guestEntry);
+const shellAssets = [...new Set([root + "app.css", root + "app.js", ...shellModules, guestModule])];
 const moduleHints = critical.map(url => '<link rel="modulepreload" href="' + url + '">').join("\n  ");
 for (const [page, template] of templates) {
   let html = template.replace(/<script src="\.?\/appearance\.js[^"]*"><\/script>/, () => "<script>" + appearance + "</script>");
@@ -108,5 +110,5 @@ for (const [page, template] of templates) {
 }
 await publish("manifest.webmanifest", imagePaths(manifest));
 await publish("sw.js", sw.replaceAll("__RELEASE__", release).replace("/* build:entry-assets */ []",
-  JSON.stringify([root + "app.css", root + "app.js", ...critical, guestModule])));
-console.log("Published " + root + " with " + (2 + critical.length) + " critical static assets.");
+  JSON.stringify(shellAssets)));
+console.log("Published " + root + " with " + shellAssets.length + " cached static assets (" + (2 + critical.length) + " critical).");

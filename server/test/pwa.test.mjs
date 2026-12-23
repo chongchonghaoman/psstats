@@ -240,3 +240,17 @@ test("dev/sample-view fixtures are valid JSON for ?demo=1 mode", () => {
     assert.equal(detail.titleId, g.titleId);
   }
 });
+
+test("public build precaches lazy page modules in sw.js SHELL_ASSETS", async () => {
+  const { execFileSync } = await import("node:child_process");
+  execFileSync(process.execPath, ["tools/build_public.mjs"], { cwd: SERVER_DIR, stdio: "pipe" });
+  const builtSw = fs.readFileSync(path.join(SERVER_DIR, "public", "sw.js"), "utf8");
+  const match = /const SHELL_ASSETS = (\[[^\n]+\]);/.exec(builtSw);
+  assert.ok(match, "SHELL_ASSETS array present in built sw.js");
+  const shellAssets = JSON.parse(match[1]);
+  for (const prefix of ["app.css", "app.js", "member-ui-", "friends-ui-", "chat-ui-", "help-ui-", "profile-editor-", "activity-ui-"]) {
+    assert.ok(shellAssets.some(item => item.includes("/" + prefix)), `expected ${prefix} in SHELL_ASSETS`);
+  }
+  const indexHtml = fs.readFileSync(path.join(SERVER_DIR, "public", "index.html"), "utf8");
+  assert.ok(!indexHtml.includes("friends-ui-"), "lazy modules should not be modulepreloaded in index.html");
+});

@@ -919,7 +919,14 @@ function detailPage(d, g, tab) {
 }
 
 function loading(label) { return `<div class="status-view" role="status"><span class="spinner"></span><p>${label}</p></div>`; }
-const retryDetail = () => `<button class="primary-button" data-action="retry-detail">${t("ui.retry")}</button>`;
+const retryDetail = (action = "retry-detail") => `<button class="primary-button" data-action="${action}">${t("ui.retry")}</button>`;
+function errorTab(page) {
+  if (["friends", "chat", "help"].includes(page)) return "friends";
+  if (page === "profile-edit") return "profile";
+  if (page === "recap") return "stats";
+  if (page === "timeline") return "trophies";
+  return "play";
+}
 const catalogPlatforms = [["all","ui.all"], ["PS5","PS5"], ["PS4","PS4"], ["PS3","PS3"], ["PSVITA","PS Vita"], ["PSPC","PC"]];
 const localizedCatalogPlatforms = () => catalogPlatforms.map(([value,label]) => [value, label.startsWith("ui.") ? t(label) : label]);
 const platformLabels = Object.fromEntries(catalogPlatforms);
@@ -1168,8 +1175,9 @@ async function render(editorDraft, navigating = false) {
     try {
       memberUi = await import("./member-ui.js");
     } catch {
+      if (await reloadForShellUpdate({current: () => version === state.renderVersion})) return;
       if (version === state.renderVersion)
-        appEl.innerHTML = empty("sync", t("ui.loadError"), "", '<button class="primary-button" data-action="retry">' + h(t("ui.retry")) + '</button>');
+        appEl.innerHTML = empty("sync", t("ui.loadError"), "", retryDetail("reload-page"));
       return;
     }
     if (version !== state.renderVersion) return;
@@ -1215,7 +1223,9 @@ async function render(editorDraft, navigating = false) {
     try {
       pageModule = await pageModules[r.page]();
     } catch {
-      if (version === state.renderVersion) appEl.innerHTML = shell("play", empty("sync", t("ui.loadError"), "", retryDetail()));
+      if (await reloadForShellUpdate({current: () => version === state.renderVersion})) return;
+      if (version === state.renderVersion)
+        appEl.innerHTML = shell(errorTab(r.page), empty("sync", t("ui.loadError"), "", retryDetail("reload-page")));
       return;
     }
     if (version !== state.renderVersion) return;
@@ -1496,6 +1506,7 @@ appEl.addEventListener("click", async e => {
   else if (action === "refresh") await refresh();
   else if (action === "retry") await bootstrap();
   else if (action === "retry-detail") render();
+  else if (action === "reload-page") await reloadForShellUpdate({manual: true});
   else if (action === "logout" || action === "switch-pair-account") {
     el.disabled = true;
     const pending = action === "switch-pair-account" ? route().code : "";
@@ -1644,14 +1655,67 @@ async function registerShell() {
     .filter(url => url.startsWith(location.origin + "/assets/"));
   registration.active?.postMessage({type: "remember-loaded", urls});
 }
+const reloadGuardKey = "ps5stats.shell-reload";
+function currentAssetRoot() {
+  try {
+    const path = new URL(".", import.meta.url).pathname;
+    return path.startsWith("/assets/") ? path : "";
+  } catch { return ""; }
+}
+function canAutoReload() {
+  return !document.hidden && !state.fetching &&
+    !document.querySelector("dialog[open], .profile-editor") &&
+    ![...document.querySelectorAll('textarea, input:not([type="checkbox"]):not([type="radio"])')]
+      .some(field => field.value !== field.defaultValue);
+}
+function tryReloadOnce(token) {
+  try {
+    const previous = JSON.parse(sessionStorage.getItem(reloadGuardKey) || "null");
+    if (previous && previous.token === token && Date.now() - previous.at < 15000) return false;
+    sessionStorage.setItem(reloadGuardKey, JSON.stringify({token, at: Date.now()}));
+  } catch {}
+  location.reload();
+  return true;
+}
+async function reloadForShellUpdate({manual = false, current = () => true} = {}) {
+  if (isDemo) { if (manual) location.reload(); return false; }
+  const root = currentAssetRoot();
+  let nextRoot = "";
+  try {
+    const workers = navigator.serviceWorker;
+    if (workers) {
+      const reg = await workers.getRegistration();
+      await reg?.update().catch(() => {});
+      if (workers.controller) {
+        nextRoot = await new Promise(resolve => {
+          const timer = setTimeout(() => { workers.removeEventListener("message", onMsg); resolve(""); }, 600);
+          function onMsg(event) {
+            if (event.source === workers.controller && event.data?.type === "shell-release") {
+              clearTimeout(timer);
+              workers.removeEventListener("message", onMsg);
+              resolve(event.data.root || "");
+            }
+          }
+          workers.addEventListener("message", onMsg);
+          workers.controller.postMessage({type: "get-shell-release"});
+        });
+      }
+    }
+  } catch {}
+  if (!current()) return false;
+  if (manual) { location.reload(); return true; }
+  if (navigator.onLine === false) return false;
+  const token = (nextRoot && nextRoot !== root ? nextRoot : root || "module") + "|" + location.hash;
+  return tryReloadOnce(token);
+}
 function watchShellUpdates() {
   if (isDemo) return;
   let workers;
   try { workers = navigator.serviceWorker; } catch { return; }
-  const root = new URL(".", import.meta.url).pathname;
-  if (!workers || !root.startsWith("/assets/")) return;
+  const root = currentAssetRoot();
+  if (!workers || !root) return;
   let backgrounded = document.hidden;
-  let resumeUntil = 0;
+  let allowUpdateUntil = performance.now() + 5000;
   let lastCheck = 0;
   const askRelease = () => workers.controller?.postMessage({type: "get-shell-release"});
   function checkUpdate() {
@@ -1662,25 +1726,25 @@ function watchShellUpdates() {
   function resumed() {
     backgrounded = false;
     // Give the controller a short window to reply before the user resumes work.
-    resumeUntil = performance.now() + 1500;
+    allowUpdateUntil = performance.now() + 5000;
     askRelease();
     checkUpdate();
   }
-  const keepCurrent = () => { resumeUntil = 0; };
+  const keepCurrent = () => { allowUpdateUntil = 0; };
   for (const event of ["pointerdown", "touchstart", "keydown", "wheel", "input"]) {
     window.addEventListener(event, keepCurrent, {capture: true, passive: true});
   }
-  workers.addEventListener("controllerchange", askRelease);
+  workers.addEventListener("controllerchange", () => {
+    allowUpdateUntil = performance.now() + 5000;
+    askRelease();
+  });
   workers.addEventListener("message", event => {
     if (event.source !== workers.controller || event.data?.type !== "shell-release" ||
-        event.data.root === root || document.hidden || performance.now() >= resumeUntil) return;
-    // Leave open editors and unsent login, feedback and chat text intact.
-    if (document.querySelector("dialog[open], .profile-editor") ||
-        [...document.querySelectorAll('textarea, input:not([type="checkbox"]):not([type="radio"])')]
-          .some(field => field.value !== field.defaultValue)) return;
+        event.data.root === root || performance.now() >= allowUpdateUntil || !canAutoReload()) return;
     keepCurrent();
-    location.reload();
+    tryReloadOnce("shell|" + root + "->" + event.data.root);
   });
+  askRelease();
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       backgrounded = true;
