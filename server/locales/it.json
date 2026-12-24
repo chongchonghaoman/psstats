@@ -484,7 +484,7 @@
   "visibility.menu": "Visibilità giochi e app",
   "visibility.note": "Gli elementi nascosti non appaiono in libreria, statistiche, riepilogo o profilo amici. I dati restano salvati.",
   "visibility.saveFailed": "Impossibile salvare. Riprova.",
-  "visibility.searchPlaceholder": "Cerca nome o ID",
+  "visibility.searchPlaceholder": "Cerca",
   "visibility.shownToast": "“{name}” mostrato",
   "visibility.title": "Visibilità giochi e app"
 }

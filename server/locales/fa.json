@@ -484,7 +484,7 @@
   "visibility.menu": "نمایش بازی‌ها و برنامه‌ها",
   "visibility.note": "موارد پنهان در کتابخانه، آمار، مرور ماهانه و نمای دوستان دیده نمی‌شوند ولی داده‌های همگام‌سازی‌شده حفظ می‌شوند.",
   "visibility.saveFailed": "ذخیره تنظیم انجام نشد. دوباره تلاش کنید.",
-  "visibility.searchPlaceholder": "جستجو با نام یا شناسه",
+  "visibility.searchPlaceholder": "جستجو",
   "visibility.shownToast": "«{name}» نمایان شد",
   "visibility.title": "نمایش بازی‌ها و برنامه‌ها"
 }

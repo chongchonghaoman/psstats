@@ -484,7 +484,7 @@
   "visibility.menu": "إظهار الألعاب والتطبيقات",
   "visibility.note": "تُخفى العناصر المحددة من المكتبة والإحصاءات والملخص وملف الأصدقاء مع بقاء السجلات محفوظة.",
   "visibility.saveFailed": "تعذر حفظ الإعداد. حاول مجدداً.",
-  "visibility.searchPlaceholder": "ابحث بالاسم أو المعرّف",
+  "visibility.searchPlaceholder": "بحث",
   "visibility.shownToast": "تم إظهار «{name}»",
   "visibility.title": "إظهار الألعاب والتطبيقات"
 }

@@ -484,7 +484,7 @@
   "visibility.menu": "Sichtbarkeit von Spielen & Apps",
   "visibility.note": "Ausgeblendete Einträge fehlen in Bibliothek, Statistik, Rückblick und Freundesansicht. Synchronisierte Daten bleiben erhalten.",
   "visibility.saveFailed": "Einstellung konnte nicht gespeichert werden.",
-  "visibility.searchPlaceholder": "Name oder Title-ID suchen",
+  "visibility.searchPlaceholder": "Suche",
   "visibility.shownToast": "„{name}“ eingeblendet",
   "visibility.title": "Sichtbarkeit von Spielen & Apps"
 }

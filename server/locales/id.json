@@ -484,7 +484,7 @@
   "visibility.menu": "Tampilan game & aplikasi",
   "visibility.note": "Item tersembunyi tidak tampil di koleksi, statistik, rekap, atau profil teman. Data sinkronisasi tetap tersimpan.",
   "visibility.saveFailed": "Gagal menyimpan pengaturan. Coba lagi.",
-  "visibility.searchPlaceholder": "Cari nama atau ID",
+  "visibility.searchPlaceholder": "Cari",
   "visibility.shownToast": "“{name}” ditampilkan",
   "visibility.title": "Tampilan game & aplikasi"
 }

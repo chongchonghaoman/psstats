@@ -484,7 +484,7 @@
   "visibility.menu": "Game & app visibility",
   "visibility.note": "Hidden items stay out of your library, stats, recap and friend view. Synced records are kept so you can restore them anytime.",
   "visibility.saveFailed": "Could not save setting. Try again.",
-  "visibility.searchPlaceholder": "Search name or Title ID",
+  "visibility.searchPlaceholder": "Search",
   "visibility.shownToast": "Shown “{name}”",
   "visibility.title": "Game & app visibility"
 }

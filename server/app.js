@@ -1338,7 +1338,6 @@ async function render(editorDraft, navigating = false) {
         return result.hiddenTitles || [];
       },
       coverHtml: item => cover(item),
-      durationText: sec => duration(sec),
       onStatus: text => showNotice(text),
       onItemsReady: () => memberImages.start(),
       onUnauthorized() {

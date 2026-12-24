@@ -484,7 +484,7 @@
   "visibility.menu": "Oyun ve uygulama görünürlüğü",
   "visibility.note": "Gizlenen öğeler kitaplık, istatistik, özet ve arkadaş profilinden kaldırılır. Kayıtlarınız korunur.",
   "visibility.saveFailed": "Ayar kaydedilemedi. Tekrar deneyin.",
-  "visibility.searchPlaceholder": "Ad veya Title ID ile ara",
+  "visibility.searchPlaceholder": "Ara",
   "visibility.shownToast": "“{name}” gösterildi",
   "visibility.title": "Oyun ve uygulama görünürlüğü"
 }

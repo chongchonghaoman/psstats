@@ -484,7 +484,7 @@
   "visibility.menu": "Visibilidad de juegos y apps",
   "visibility.note": "Los elementos ocultos no aparecen en biblioteca, estadísticas, resumen ni perfil de amigos. Los datos sincronizados se conservan.",
   "visibility.saveFailed": "No se pudo guardar el ajuste. Inténtalo de nuevo.",
-  "visibility.searchPlaceholder": "Buscar por nombre o ID",
+  "visibility.searchPlaceholder": "Buscar",
   "visibility.shownToast": "Mostrado: “{name}”",
   "visibility.title": "Visibilidad de juegos y apps"
 }

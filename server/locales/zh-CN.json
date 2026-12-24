@@ -484,7 +484,7 @@
   "visibility.menu": "游戏与软件显示",
   "visibility.note": "关闭后会在游戏库、排行、月度回顾与好友主页中隐藏；原始同步记录仍会保留，可随时恢复。",
   "visibility.saveFailed": "设置保存失败，请重试。",
-  "visibility.searchPlaceholder": "搜索名称或 CUSA / PPSA 编号",
+  "visibility.searchPlaceholder": "搜索",
   "visibility.shownToast": "已恢复显示「{name}」",
   "visibility.title": "游戏与软件显示"
 }

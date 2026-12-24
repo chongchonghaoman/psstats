@@ -602,16 +602,14 @@ select { color: var(--ink); border-radius: 8px; background: var(--panel-2); bord
 
 /* Title Visibility Settings */
 .visibility-page { max-width: 740px; }
-.visibility-page .page-heading { margin-bottom: 6px; }
-.visibility-note { margin-bottom: 14px; }
-.visibility-page .search-row, .visibility-page .segments { margin-bottom: 14px; }
-.visibility-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 68px; padding: 11px 14px; cursor: pointer; }
-.visibility-row + .visibility-row::before { content: ""; position: absolute; top: 0; inset-inline-start: 74px; inset-inline-end: 14px; height: 0.5px; background: var(--sep); }
+.visibility-page .page-heading { margin-bottom: 14px; }
+.visibility-page .search-row, .visibility-page .segments { margin-bottom: 12px; }
+.visibility-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; padding: 7px 14px; cursor: pointer; }
+.visibility-row + .visibility-row::before { content: ""; position: absolute; top: 0; inset-inline-start: 66px; inset-inline-end: 14px; height: 0.5px; background: var(--sep); }
 .visibility-identity { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; transition: opacity 200ms var(--ios-ease); }
 .visibility-row.is-hidden .visibility-identity { opacity: 0.46; }
-.visibility-row .cover { width: 48px; }
-.visibility-row .row-copy { gap: 2px; }
-.visibility-row .row-copy strong, .visibility-row .row-copy small { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visibility-row .cover { width: 40px; border-radius: 9px; }
+.visibility-row .row-copy strong { display: block; width: 100%; font-size: 15px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) {
   .visibility-identity, .notice { transition: none; animation: none; }
 }

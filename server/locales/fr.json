@@ -484,7 +484,7 @@
   "visibility.menu": "Affichage des jeux et apps",
   "visibility.note": "Les éléments masqués n’apparaissent plus dans la bibliothèque, les stats, le bilan ou pour vos amis. Les données restent conservées.",
   "visibility.saveFailed": "Enregistrement impossible. Réessayez.",
-  "visibility.searchPlaceholder": "Rechercher par nom ou ID",
+  "visibility.searchPlaceholder": "Rechercher",
   "visibility.shownToast": "« {name} » affiché",
   "visibility.title": "Affichage des jeux et apps"
 }

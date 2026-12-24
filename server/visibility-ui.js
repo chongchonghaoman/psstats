@@ -9,7 +9,6 @@ export function mountTitleVisibility(container, {
   loadItems,
   setTitleVisible,
   coverHtml,
-  durationText,
   onStatus,
   onItemsReady,
   onUnauthorized,
@@ -75,18 +74,10 @@ export function mountTitleVisibility(container, {
     listBox.innerHTML = `<div class="inset-group"><div class="row-list">${rows.map(item => {
       const id = String(item.titleId || "").toUpperCase();
       const shown = !hiddenIds.has(id);
-      const meta = [
-        String(item.platform || "").toUpperCase(),
-        id,
-        item.playtimeSec > 0 ? durationText(item.playtimeSec) : "",
-      ].filter(Boolean).join(" · ");
       return `<label class="visibility-row${shown ? "" : " is-hidden"}" data-vis-row="${escape(id)}">
         <span class="visibility-identity">
           ${coverHtml(item)}
-          <span class="row-copy">
-            <strong dir="auto">${escape(item.name)}</strong>
-            <small dir="ltr">${escape(meta)}</small>
-          </span>
+          <span class="row-copy"><strong dir="auto">${escape(item.name)}</strong></span>
         </span>
         <input class="privacy-switch" type="checkbox" role="switch" data-vis-toggle="${escape(id)}" ${shown ? "checked" : ""} aria-label="${escape(item.name)}">
       </label>`;
@@ -98,11 +89,10 @@ export function mountTitleVisibility(container, {
     const { total, visible, hidden } = counts();
     container.innerHTML = `<section class="visibility-page" aria-labelledby="visibility-title">
       <div class="page-heading"><h1 id="visibility-title">${escape(t("visibility.title"))}</h1></div>
-      <p class="muted visibility-note">${escape(t("visibility.note"))}</p>
       <div class="search-row${query ? " focused" : ""}">
         <label class="search-box">
           ${icon("search", 18)}
-          <input type="search" autocomplete="off" id="visibility-search" value="${escape(query)}" placeholder="${escape(t("visibility.searchPlaceholder"))}" aria-label="${escape(t("visibility.searchPlaceholder"))}">
+          <input type="search" autocomplete="off" id="visibility-search" value="${escape(query)}" placeholder="${escape(t("ui.search"))}" aria-label="${escape(t("ui.search"))}">
           <button type="button" class="search-clear" data-vis-clear aria-label="${escape(t("ui.clear"))}"${query ? "" : " hidden"}>${icon("close", 13)}</button>
         </label>
       </div>

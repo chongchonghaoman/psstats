@@ -484,7 +484,7 @@
   "visibility.menu": "Показ игр и программ",
   "visibility.note": "Скрытые позиции убираются из библиотеки, статистики, итогов и профиля для друзей. Синхронизированные данные сохраняются.",
   "visibility.saveFailed": "Не удалось сохранить настройку. Повторите попытку.",
-  "visibility.searchPlaceholder": "Поиск по названию или ID",
+  "visibility.searchPlaceholder": "Поиск",
   "visibility.shownToast": "Показано: «{name}»",
   "visibility.title": "Показ игр и программ"
 }
