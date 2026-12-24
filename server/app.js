@@ -1103,6 +1103,7 @@ function openSheet(kind, trigger) {
       <a class="action-row" href="#/settings/titles">${icon("sliders",19)}<span>${h(t("visibility.menu"))}</span><span class="action-row-meta"><span>${h(hiddenSummary)}</span>${icon("right",14)}</span></a>
       <div class="sheet-row"><span>${t("ui.console")}</span><strong dir="ltr">PlayStation 5${state.summary.console?.fw ? " · " + h(state.summary.console.fw) : ""}</strong></div>
       ${isDemo ? "" : '<a class="action-row" href="#/connect">' + icon("games",19) + t("member.connect_title") + '</a>'}
+      <a class="action-row" href="/downloads/psstats-connect.elf?v=0.3.2" download="psstats-connect.elf">${icon("saves",19)}<span>${h(t("member.download_console"))}</span><span class="action-row-meta" dir="ltr">psstats-connect.elf</span></a>
       <button class="action-row" data-action="refresh">${icon("sync",19)}${t("ui.refresh")}</button>${isDemo ? '<p class="muted">'+t("ui.demo")+'</p>' : `<button class="action-row" data-action="logout">${icon("exit",19)}${t("ui.logout")}</button>`}`;
   } else if (kind === "profile") {
     body = profilePanel() + editProfileLink("action-row") + `<a class="action-row" href="#/profile">${icon("user",19)}${h(t("ui.profile"))}${icon("right",14)}</a>` + (isDemo ? "" : '<a class="action-row" href="#/connect">' + icon("sync",19) + t("member.connect_title") + '</a>');
