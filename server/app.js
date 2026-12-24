@@ -29,6 +29,7 @@ const sections = { play:"ui.play", trophies:"ui.trophies", stats:"ui.stats", gam
 const state = {
   phase: "loading", library: makeLibrary(), summary: {}, details: new Map(),
   account: null, activity: null, socialPreview:null, sessionVersion: 0, authUnavailable: false,
+  hiddenCount: 0, settingsReturnHash: "#/games", settingsReturnTab: "games",
   awardSort: "default", revealedAwards: new Set(),
   platform: "all", sort: "recent", trophyFilter: "all", query: "", searchScope: "mine", searchFocused: false, fetching: false,
   catalog: { games: [], page: 1, perPage: 24, total: 0, totalPages: 0, loading: false, error: "", query: "", platform: "all", loadedKey: "", requestKey: "", requestSeq: 0, controller: null }, catalogDetails: new Map(), friendData: new Map(), chatUnread: 0, chatCheckedAt: 0,
@@ -56,6 +57,7 @@ function route() {
     return {page: parts[0], code: parts.length === 2 && /^[A-HJ-NP-Z2-9]{8}$/i.test(parts[1]) ? parts[1].toUpperCase() : ""};
   }
   if (parts[0] === "profile" && parts[1] === "edit" && !isDemo) return {page: "profile-edit"};
+  if (parts[0] === "settings" && parts[1] === "titles") return {page: "settings-titles"};
   if (["timeline", "recap", "profile"].includes(parts[0])) return {page: parts[0]};
   if (psTheme() && ["store","discover","news"].includes(parts[0])) return {page: "store"};
   if (!isDemo && parts[0] === "friend" && /^[A-Za-z0-9]{16}$/.test(parts[1] || "")) {
@@ -150,6 +152,7 @@ function useOverview(data) {
   }
   state.library = library;
   state.summary = data.summary;
+  state.hiddenCount = number(data.hiddenCount);
   overview = data;
   return true;
 }
@@ -168,6 +171,25 @@ function saveOverview(data) {
     else forgetSnapshot();
   } catch {}
 }
+const demoHiddenKey = "ps5stats.demo-hidden.v1";
+let demoRawGames = null;
+function readDemoHidden() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(demoHiddenKey) || "[]");
+    return new Set(Array.isArray(raw) ? raw.map(v => String(v).toUpperCase()) : []);
+  } catch { return new Set(); }
+}
+function applyDemoGames(rawGames, baseSummary = state.summary) {
+  const hidden = readDemoHidden();
+  const lib = makeLibrary(rawGames || [], { hiddenIds: hidden });
+  state.library = lib;
+  state.hiddenCount = hidden.size;
+  state.summary = {
+    ...baseSummary,
+    totals: { games: lib.games.length, playtimeSec: lib.playtimeSec, trophies: lib.totals },
+  };
+  return hidden;
+}
 async function loadDemoOverview() {
   const session = state.sessionVersion;
   const optionalView = (key, fallback) => get(viewUrl(key)).catch(err => {
@@ -178,8 +200,8 @@ async function loadDemoOverview() {
     optionalView("summary", {}), optionalView("games", { games: [] }),
   ]);
   if (session !== state.sessionVersion) return;
-  state.summary = summary;
-  state.library = makeLibrary(games.games || []);
+  demoRawGames = games.games || [];
+  applyDemoGames(demoRawGames, summary);
   state.details.clear();
   state.activity = null;
 }
@@ -220,6 +242,7 @@ function clearPrivateState({purge = true} = {}) {
   overview = null;
   handoff = "";
   overviewRequests = new Map();
+  prefSyncPromise = null;
   state.fetching = false;
   state.visitedTabs.clear();
   memberReads.clear();
@@ -227,6 +250,9 @@ function clearPrivateState({purge = true} = {}) {
   state.sessionVersion++;
   state.account = null;
   state.authUnavailable = false;
+  state.hiddenCount = 0;
+  state.settingsReturnHash = "#/games";
+  state.settingsReturnTab = "games";
   state.activity = null;
   state.library = makeLibrary();
   state.socialPreview = null;
@@ -923,6 +949,7 @@ const retryDetail = (action = "retry-detail") => `<button class="primary-button"
 function errorTab(page) {
   if (["friends", "chat", "help"].includes(page)) return "friends";
   if (page === "profile-edit") return "profile";
+  if (page === "settings-titles") return "games";
   if (page === "recap") return "stats";
   if (page === "timeline") return "trophies";
   return "play";
@@ -1051,11 +1078,13 @@ async function loadCatalogDetail(npwr) {
   state.catalogDetails.set(cacheKey,{at:Date.now(),data});
   return data;
 }
+let noticeTimer = 0;
 function showNotice(text) {
   const el = document.getElementById("notice");
   if (!el) return;
+  clearTimeout(noticeTimer);
   el.textContent = text; el.hidden = false;
-  setTimeout(() => { el.hidden = true; }, 3200);
+  noticeTimer = setTimeout(() => { el.hidden = true; }, 3200);
 }
 function openSheet(kind, trigger) {
   const dialog = document.getElementById("sheet");
@@ -1063,7 +1092,15 @@ function openSheet(kind, trigger) {
   let body = "";
   const title = t("ui." + kind);
   if (kind === "settings") {
+    const activeRoute = route();
+    if (activeRoute.page !== "settings-titles") {
+      state.settingsReturnHash = location.hash || "#/" + activeRoute.page;
+      state.settingsReturnTab = Object.hasOwn(sections, activeRoute.page) ? activeRoute.page :
+        activeRoute.page === "profile" ? (psTheme() ? "play" : "profile") : "games";
+    }
+    const hiddenSummary = state.hiddenCount > 0 ? t("visibility.hiddenCount", {count: state.hiddenCount}) : t("visibility.allVisible");
     body = `${editProfileLink("action-row")}${appearancePicker()}${languagePicker()}
+      <a class="action-row" href="#/settings/titles">${icon("sliders",19)}<span>${h(t("visibility.menu"))}</span><span class="action-row-meta"><span>${h(hiddenSummary)}</span>${icon("right",14)}</span></a>
       <div class="sheet-row"><span>${t("ui.console")}</span><strong dir="ltr">PlayStation 5${state.summary.console?.fw ? " · " + h(state.summary.console.fw) : ""}</strong></div>
       ${isDemo ? "" : '<a class="action-row" href="#/connect">' + icon("games",19) + t("member.connect_title") + '</a>'}
       <button class="action-row" data-action="refresh">${icon("sync",19)}${t("ui.refresh")}</button>${isDemo ? '<p class="muted">'+t("ui.demo")+'</p>' : `<button class="action-row" data-action="logout">${icon("exit",19)}${t("ui.logout")}</button>`}`;
@@ -1109,10 +1146,12 @@ const pageModules = {
   chat: () => import("./chat-ui.js"),
   help: () => import("./help-ui.js"),
   "profile-edit": () => import("./profile-editor.js"),
+  "settings-titles": () => import("./visibility-ui.js"),
   recap: () => import("./activity-ui.js"),
   timeline: () => import("./activity-ui.js")
 };
-let stopConnectionCamera, disposeFriends, disposeProfileEditor, disposeAuth;
+let stopConnectionCamera, disposeFriends, disposeProfileEditor, disposeVisibility, disposeAuth;
+let prefSyncPromise = null;
 let profileSavedNotice = false;
 function releaseCamera() { stopConnectionCamera?.(); }
 window.addEventListener("pagehide", event => {
@@ -1168,6 +1207,8 @@ async function render(editorDraft, navigating = false) {
   disposeFriends = null;
   disposeProfileEditor?.();
   disposeProfileEditor = null;
+  disposeVisibility?.();
+  disposeVisibility = null;
   const version = ++state.renderVersion;
   const r = route();
   let memberUi;
@@ -1206,6 +1247,11 @@ async function render(editorDraft, navigating = false) {
     history.replaceState(null, "", r.code ? "#/connect/" + r.code : "#/play");
     return render();
   }
+  if (prefSyncPromise && r.page !== "settings-titles") {
+    appEl.innerHTML = shell(errorTab(r.page), loading(t("ui.loadingProfile")));
+    try { await prefSyncPromise; } catch {}
+    if (version !== state.renderVersion) return;
+  }
   if (overview && !overview.complete && ["games", "stats", "trophies", "search", "store", "game", "recap", "timeline"].includes(r.page)) {
     appEl.innerHTML = shell(r.page, loading(t("ui.loadingProfile")));
     try {
@@ -1219,7 +1265,7 @@ async function render(editorDraft, navigating = false) {
     }
   }
   let pageModule;
-  if (!isDemo && Object.hasOwn(pageModules, r.page)) {
+  if ((!isDemo || r.page === "settings-titles") && Object.hasOwn(pageModules, r.page)) {
     try {
       pageModule = await pageModules[r.page]();
     } catch {
@@ -1229,6 +1275,77 @@ async function render(editorDraft, navigating = false) {
       return;
     }
     if (version !== state.renderVersion) return;
+  }
+  if (r.page === "settings-titles") {
+    const session = state.sessionVersion;
+    const tab = state.settingsReturnTab && Object.hasOwn(sections, state.settingsReturnTab) ? state.settingsReturnTab : "games";
+    const backHref = state.settingsReturnHash && !state.settingsReturnHash.startsWith("#/settings/") ? state.settingsReturnHash : "#/" + tab;
+    const backLabel = Object.hasOwn(sections, tab) ? t(sections[tab]) : t("ui.profile");
+    const back = `<a class="back-link" href="${h(backHref)}">${icon("back", 18)}${h(backLabel)}</a>`;
+    appEl.innerHTML = shell(tab, `${back}<div id="visibility-root"></div>`, t("visibility.title"), "page-enter-push");
+    const triggerPrefSync = () => {
+      const work = (async () => {
+        try {
+          const changed = await loadOverview(false);
+          if (currentSession(session) && changed && shouldUpdateOverviewPage()) render();
+        } catch (err) {
+          if (currentSession(session) && err?.status === 401) endSession();
+        } finally {
+          if (prefSyncPromise === work) prefSyncPromise = null;
+        }
+      })();
+      prefSyncPromise = work;
+    };
+    disposeVisibility = pageModule.mountTitleVisibility(document.getElementById("visibility-root"), {
+      async loadItems(signal) {
+        if (isDemo) {
+          if (!demoRawGames) await loadDemoOverview();
+          const hidden = readDemoHidden();
+          const lib = makeLibrary(demoRawGames || []);
+          return {
+            hiddenTitles: [...hidden].sort(),
+            items: [...lib.byId.values()].map(g => ({ ...g, hidden: hidden.has(g.titleId.toUpperCase()) })),
+          };
+        }
+        return get("./api/member/preferences", signal);
+      },
+      async setTitleVisible(titleId, visible) {
+        if (isDemo) {
+          const hidden = readDemoHidden();
+          if (visible) hidden.delete(titleId);
+          else hidden.add(titleId);
+          try { localStorage.setItem(demoHiddenKey, JSON.stringify([...hidden].sort())); } catch {}
+          applyDemoGames(demoRawGames || []);
+          invalidatePanels();
+          return [...hidden].sort();
+        }
+        const response = await fetch("./api/member/preferences", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ titleId, visible }),
+        });
+        if (!response.ok) throw Object.assign(new Error("request failed"), { status: response.status });
+        const result = await response.json();
+        if (!currentSession(session)) return result.hiddenTitles || [];
+        state.hiddenCount = Array.isArray(result.hiddenTitles) ? result.hiddenTitles.length : state.hiddenCount;
+        state.activity = null;
+        state.details.clear();
+        for (const url of memberReads.keys()) if (url.startsWith("./api/view/")) memberReads.delete(url);
+        invalidatePanels();
+        triggerPrefSync();
+        return result.hiddenTitles || [];
+      },
+      coverHtml: item => cover(item),
+      durationText: sec => duration(sec),
+      onStatus: text => showNotice(text),
+      onItemsReady: () => memberImages.start(),
+      onUnauthorized() {
+        if (version !== state.renderVersion) return;
+        clearPrivateState(); state.phase = "login"; render();
+      },
+    });
+    return;
   }
   if (r.page === "profile-edit") {
     const parent = `<a class="back-link" href="#/profile">${icon("back",18)}${h(t("ui.profile"))}</a>`;

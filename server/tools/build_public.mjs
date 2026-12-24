@@ -9,7 +9,7 @@ import { languages } from "../i18n.js";
 const assets = ["index.html", "about.html", "privacy.html", "terms.html", "public-info.css", "appearance.js", "app.js", "app.css", "member-ui.js", "member.css", "activity-ui.js", "activity.css",
   "library.js", "private-images.js", "icons.js", "i18n.js", "locales", "manifest.webmanifest", "sw.js", "icons", "branding/showcase", "downloads/ps5-profile-sync.py",
   "friends-ui.js", "friends.css", "ps-app.css", "social.css", "chat-ui.js", "help-ui.js",
-  "profile-avatar.js", "profile-editor.js", "profile-editor.css",
+  "visibility-ui.js", "profile-avatar.js", "profile-editor.js", "profile-editor.css",
   "pair-scanner.js", "console.html", "console-display.js", "console.css", "vendor/jsQR.js", "vendor/jsQR.LICENSE.txt",
   "vendor/qrcode.js", "vendor/qrcode.LICENSE.txt", "vendor/gsap/gsap.min.js", "vendor/gsap/ScrollTrigger.min.js", "vendor/gsap/DrawSVGPlugin.min.js",
   "downloads/psstats-connect.elf", "downloads/cJSON.LICENSE.txt"];

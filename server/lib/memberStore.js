@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { makeLibrary } from "../library.js";
 import { isValidGameId, projectEntry, projectGame, resolveCoverHash } from "./memberProfile.js";
+import { readHiddenTitles } from "./memberPreferences.js";
 import { readIdentity } from "./memberIdentity.js";
 import { getJson, listKeys, resolveStore } from "./store.js";
 
@@ -202,7 +203,7 @@ export function compactOverview(full) {
 export function accountStore(store, account) {
   const root = resolveStore(store);
   snapshotPrefix(account);
-  let snapshot, listSnapshot, coversPromise, entries;
+  let snapshot, listSnapshot, coversPromise, prefsPromise, entries;
   return {
     async get(key) {
       if (key === "view/icons.json") {
@@ -220,24 +221,31 @@ export function accountStore(store, account) {
         listSnapshot = latestProfile(root, account, rows);
       }
       coversPromise ??= readMemberCovers(root, account);
-      const [profile, covers, identity] = await Promise.all([title ? snapshot : listSnapshot, coversPromise,
-        overview || key === "view/summary.json" ? readIdentity(root, account.loginId) : null]);
+      prefsPromise ??= readHiddenTitles(root, account.id);
+      const [profile, covers, hiddenTitles, identity] = await Promise.all([
+        title ? snapshot : listSnapshot, coversPromise, prefsPromise,
+        overview || key === "view/summary.json" ? readIdentity(root, account.loginId) : null
+      ]);
+      const hiddenSet = new Set(hiddenTitles);
       if (title) {
+        if (hiddenSet.has(title[1].toUpperCase())) return null;
         const game = profile?.games.find(g => g.titleId === title[1]);
         return game ? projectGame(game, covers) : null;
       }
-      entries ??= (profile?.games || []).map(g => ({...g, icon:resolveCoverHash(g, covers)}));
+      entries ??= (profile?.games || [])
+        .filter(g => !hiddenSet.has(String(g.titleId || "").toUpperCase()))
+        .map(g => ({...g, icon:resolveCoverHash(g, covers)}));
       const base = {schema: "ps5stats.view/1", generatedAt: profile?.capturedAt || null};
       if (key === "view/games.json") return {...base, games: entries};
-      const lib = makeLibrary(entries);
+      const lib = makeLibrary(entries, {hiddenIds: hiddenSet});
       const summary = {
         ...base, lastSyncAt: base.generatedAt, lastMetaSyncAt: base.generatedAt,
         users: [{name: identity.displayName || profile?.profileName || account.username}],
         totals: {games: lib.games.length, playtimeSec: lib.playtimeSec, trophies: lib.totals},
       };
       if (!overview) return summary;
-      const revision = createHash("sha256").update(JSON.stringify([base.generatedAt, identity, entries, summary.users])).digest("hex");
-      const full = {accountId: account.id, identity, summary, games: entries, complete: true, revision};
+      const revision = createHash("sha256").update(JSON.stringify([base.generatedAt, identity, entries, summary.users, hiddenTitles])).digest("hex");
+      const full = {accountId: account.id, identity, summary, games: entries, hiddenCount: hiddenTitles.length, complete: true, revision};
       return key === "view/home.json" ? compactOverview(full) : full;
     }
   };

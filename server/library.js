@@ -31,7 +31,12 @@ function isApplication(record) {
     [record.category, record.contentType, record.appCategoryType].some(type => nonGameTypes.has(key(type)));
 }
 
-export function makeLibrary(rawGames = []) {
+export function makeLibrary(rawGames = [], options = {}) {
+  const hiddenIds = new Set(
+    Array.isArray(options?.hiddenIds) || options?.hiddenIds instanceof Set
+      ? [...options.hiddenIds].map(value => canonical(value).toUpperCase()).filter(Boolean)
+      : []
+  );
   const byId = new Map();
   const games = [];
   const trophyGames = [];
@@ -44,7 +49,7 @@ export function makeLibrary(rawGames = []) {
     || Number(b.playtimeSec || 0) - Number(a.playtimeSec || 0));
   for (const raw of sorted) {
     const id = canonical(raw.titleId);
-    if (!id || byId.has(id) || isApplication(raw)) continue;
+    if (!id || byId.has(id) || hiddenIds.has(id.toUpperCase()) || isApplication(raw)) continue;
     const name = [raw.name, raw.trophies?.setName].find(value => readable(value, id));
     if (!name || appNames.has(key(name))) continue;
     const packOnly = Boolean(raw.trophyOnly) || /^NPWR\d+(?:_\d+)?$/i.test(id);

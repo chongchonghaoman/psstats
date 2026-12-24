@@ -96,9 +96,9 @@ test("every interface language has the same messages and parameters", () => {
     }
     assert.equal(direction(code), ["ar","fa"].includes(code)?"rtl":"ltr");
   }
-  for (const file of ["app.js","i18n.js","member-ui.js","activity-ui.js"]) {
+  for (const file of ["app.js","i18n.js","member-ui.js","activity-ui.js","visibility-ui.js"]) {
     const source = read(file);
-    for (const [,key] of source.matchAll(/["']((?:activity|games|member|reference|ui)\.[A-Za-z_]+)["']/g)) {
+    for (const [,key] of source.matchAll(/["']((?:activity|games|member|reference|ui|visibility)\.[A-Za-z_]+)["']/g)) {
       assert.ok(Object.hasOwn(baseline,key), file+" uses "+key);
     }
     for (const [,key] of source.matchAll(/\bmsg\("(\w+)"\)/g)) assert.ok(Object.hasOwn(baseline,"member."+key),key);
@@ -248,7 +248,7 @@ test("public build precaches lazy page modules in sw.js SHELL_ASSETS", async () 
   const match = /const SHELL_ASSETS = (\[[^\n]+\]);/.exec(builtSw);
   assert.ok(match, "SHELL_ASSETS array present in built sw.js");
   const shellAssets = JSON.parse(match[1]);
-  for (const prefix of ["app.css", "app.js", "member-ui-", "friends-ui-", "chat-ui-", "help-ui-", "profile-editor-", "activity-ui-"]) {
+  for (const prefix of ["app.css", "app.js", "member-ui-", "friends-ui-", "chat-ui-", "help-ui-", "profile-editor-", "activity-ui-", "visibility-ui-"]) {
     assert.ok(shellAssets.some(item => item.includes("/" + prefix)), `expected ${prefix} in SHELL_ASSETS`);
   }
   const indexHtml = fs.readFileSync(path.join(SERVER_DIR, "public", "index.html"), "utf8");

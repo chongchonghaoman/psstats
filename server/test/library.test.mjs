@@ -42,3 +42,18 @@ test("confirmed names repair old placeholders, an app category wins over trophy 
   ]);
   assert.deepEqual(lib.games.map(g=>g.name),["A Real Game","007 初露锋芒"]);
 });
+
+test("optional hiddenIds hides user-excluded titles without dropping shared remaining variants or mutating input", () => {
+  const rows = [
+    title("PPSA11111", "Main Game", { npwr: "NPWR00001_00", trophies: trophySet }),
+    title("CUSA22222", "Main Game PS4", { platform: "ps4", npwr: "NPWR00001_00", trophies: trophySet }),
+    title("CUSA99012", "RetroArch", { platform: "ps4", playtimeSec: 7200, trophies: { supported: false } }),
+  ];
+  const snapshot = structuredClone(rows);
+  const lib = makeLibrary(rows, { hiddenIds: ["cusa99012", "CUSA22222"] });
+  assert.deepEqual(lib.games.map(g => g.titleId), ["PPSA11111"]);
+  assert.equal(lib.playtimeSec, 3600);
+  assert.deepEqual(lib.totals, { earned: 4, total: 20, platinum: 0, gold: 0, silver: 1, bronze: 3 });
+  assert.equal(lib.byId.has("CUSA99012"), false);
+  assert.deepEqual(rows, snapshot);
+});
