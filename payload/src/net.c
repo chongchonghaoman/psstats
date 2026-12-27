@@ -928,9 +928,12 @@ static int perform_http_primary(const net_request_t *req, const ps5stats_url_par
         return -1;
     }
 
-    br_ssl_client_context sc;
-    br_x509_minimal_context xc;
-    br_sslio_context ioc;
+    typedef struct {
+        br_ssl_client_context sc;
+        br_x509_minimal_context xc;
+        br_sslio_context ioc;
+    } net_tls_ctx_t;
+    net_tls_ctx_t *tls = NULL;
     unsigned char *iobuf = NULL;
 
     transport_stream_t ts;
@@ -946,15 +949,18 @@ static int perform_http_primary(const net_request_t *req, const ps5stats_url_par
             close(fd);
             return -1;
         }
+        tls = (net_tls_ctx_t *)calloc(1, sizeof(*tls));
         iobuf = (unsigned char *)malloc(BR_SSL_BUFSIZE_BIDI);
-        if (!iobuf) {
+        if (!tls || !iobuf) {
+            free(tls);
+            free(iobuf);
             snprintf(resp->error, sizeof(resp->error), "oom");
             resp->transport_error = 1;
             close(fd);
             return -1;
         }
 
-        br_ssl_client_init_full(&sc, &xc, g_anchors, g_anchors_num);
+        br_ssl_client_init_full(&tls->sc, &tls->xc, g_anchors, g_anchors_num);
         {
             time_t raw_ts = time(NULL);
             time_t eff_ts = net_adjusted_time();
@@ -967,33 +973,35 @@ static int perform_http_primary(const net_request_t *req, const ps5stats_url_par
             }
             if (has_srv && eff_ts > 0) {
                 uint64_t u_ts = (uint64_t)eff_ts;
-                br_x509_minimal_set_time(&xc, (uint32_t)(u_ts / 86400u) + 719528u, (uint32_t)(u_ts % 86400u));
+                br_x509_minimal_set_time(&tls->xc, (uint32_t)(u_ts / 86400u) + 719528u, (uint32_t)(u_ts % 86400u));
             }
         }
-        br_ssl_engine_set_versions(&sc.eng, BR_TLS12, BR_TLS12);
-        br_ssl_engine_inject_entropy(&sc.eng, seed, sizeof(seed));
+        br_ssl_engine_set_versions(&tls->sc.eng, BR_TLS12, BR_TLS12);
+        br_ssl_engine_inject_entropy(&tls->sc.eng, seed, sizeof(seed));
         memset(seed, 0, sizeof(seed));
-        br_ssl_engine_set_buffer(&sc.eng, iobuf, BR_SSL_BUFSIZE_BIDI, 1);
+        br_ssl_engine_set_buffer(&tls->sc.eng, iobuf, BR_SSL_BUFSIZE_BIDI, 1);
 
-        if (!br_ssl_client_reset(&sc, up->host, 0)) {
-            int err = br_ssl_engine_last_error(&sc.eng);
+        if (!br_ssl_client_reset(&tls->sc, up->host, 0)) {
+            int err = br_ssl_engine_last_error(&tls->sc.eng);
             ps5stats_log("tls: br_ssl error %d (%s)", err, net_br_error_name(err));
             snprintf(resp->error, sizeof(resp->error), "br_ssl_%d", err);
             resp->transport_error = 1;
             resp->tls_error = 1;
             resp->br_err = err;
+            free(tls);
             free(iobuf);
             close(fd);
             return -1;
         }
-        br_sslio_init(&ioc, &sc.eng, raw_sock_read, &ts.sock, raw_sock_write, &ts.sock);
-        ts.ioc = &ioc;
+        br_sslio_init(&tls->ioc, &tls->sc.eng, raw_sock_read, &ts.sock, raw_sock_write, &ts.sock);
+        ts.ioc = &tls->ioc;
     }
 
     json_buf_t hdr;
     if (jb_init(&hdr, 1024, 16384) != 0) {
         snprintf(resp->error, sizeof(resp->error), "oom");
         resp->transport_error = 1;
+        free(tls);
         free(iobuf);
         close(fd);
         return -1;
@@ -1040,7 +1048,7 @@ static int perform_http_primary(const net_request_t *req, const ps5stats_url_par
 
     if (io_err != 0) {
         if (use_tls) {
-            int err = br_ssl_engine_last_error(&sc.eng);
+            int err = br_ssl_engine_last_error(&tls->sc.eng);
             if (err >= 32 && err <= 63) {
                 ps5stats_log("x509 error %d (%s)", err, net_br_error_name(err));
             }
@@ -1052,6 +1060,7 @@ static int perform_http_primary(const net_request_t *req, const ps5stats_url_par
             snprintf(resp->error, sizeof(resp->error), "send_error");
         }
         resp->transport_error = 1;
+        free(tls);
         free(iobuf);
         close(fd);
         return -1;
@@ -1064,6 +1073,7 @@ static int perform_http_primary(const net_request_t *req, const ps5stats_url_par
     if (!raw) {
         snprintf(resp->error, sizeof(resp->error), "oom");
         resp->transport_error = 1;
+        free(tls);
         free(iobuf);
         close(fd);
         return -1;
@@ -1094,6 +1104,7 @@ static int perform_http_primary(const net_request_t *req, const ps5stats_url_par
                 free(raw);
                 snprintf(resp->error, sizeof(resp->error), "oom");
                 resp->transport_error = 1;
+                free(tls);
                 free(iobuf);
                 close(fd);
                 return -1;
@@ -1118,6 +1129,7 @@ static int perform_http_primary(const net_request_t *req, const ps5stats_url_par
                         free(raw);
                         snprintf(resp->error, sizeof(resp->error), "bad_http_response");
                         resp->transport_error = 1;
+                        free(tls);
                         free(iobuf);
                         close(fd);
                         return -1;
@@ -1129,6 +1141,7 @@ static int perform_http_primary(const net_request_t *req, const ps5stats_url_par
                 free(raw);
                 snprintf(resp->error, sizeof(resp->error), "http_headers_too_large");
                 resp->transport_error = 1;
+                free(tls);
                 free(iobuf);
                 close(fd);
                 return -1;
@@ -1137,7 +1150,7 @@ static int perform_http_primary(const net_request_t *req, const ps5stats_url_par
     }
 
     if (use_tls) {
-        int err = br_ssl_engine_last_error(&sc.eng);
+        int err = br_ssl_engine_last_error(&tls->sc.eng);
         if (!headers_done) {
             if (err >= 32 && err <= 63) {
                 ps5stats_log("x509 error %d (%s)", err, net_br_error_name(err));
@@ -1148,15 +1161,17 @@ static int perform_http_primary(const net_request_t *req, const ps5stats_url_par
             snprintf(resp->error, sizeof(resp->error), "tls_%d_%s", err, net_br_error_name(err));
             resp->transport_error = 1;
             free(raw);
+            free(tls);
             free(iobuf);
             close(fd);
             return -1;
         }
         if (err == BR_ERR_OK) {
-            (void)br_sslio_close(&ioc);
+            (void)br_sslio_close(&tls->ioc);
         }
     }
 
+    free(tls);
     free(iobuf);
     close(fd);
 

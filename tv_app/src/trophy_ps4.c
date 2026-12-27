@@ -10,11 +10,13 @@
 #include "common.h"
 #include "cJSON.h"
 #include "sqlite3.h"
+#include "tv_db.h"
 
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -449,6 +451,139 @@ static sqlite3 *open_db_readonly_memory(const char *host_path) {
     return db;
 }
 
+typedef struct {
+    long long db_mtime;
+    long long db_size;
+    unsigned long long db_ino;
+    long long wal_mtime;
+    long long wal_size;
+    long long jrn_mtime;
+    long long jrn_size;
+} ps4_notif_sig_t;
+
+typedef struct {
+    int valid;
+    uint32_t uid;
+    char host_path[PATH_MAX];
+    ps4_notif_sig_t sig;
+    ps4_notif_list_t list;
+} ps4_notif_cache_t;
+
+static pthread_mutex_t g_notif_mu = PTHREAD_MUTEX_INITIALIZER;
+static ps4_notif_cache_t g_notif_cache;
+
+static void stat_sig_sidecar(const char *base_path, const char *suffix,
+                             long long *out_mtime, long long *out_size) {
+    *out_mtime = -1;
+    *out_size = -1;
+    char *sidecar = (char *)malloc(PATH_MAX);
+    if (!sidecar) return;
+    int n = snprintf(sidecar, PATH_MAX, "%s%s", base_path, suffix);
+    struct stat st;
+    if (n > 0 && (size_t)n < PATH_MAX && stat(sidecar, &st) == 0 && S_ISREG(st.st_mode)) {
+        *out_mtime = (long long)st.st_mtime;
+        *out_size = (long long)st.st_size;
+    }
+    free(sidecar);
+}
+
+static int collect_notif_sig(const char *host_path, ps4_notif_sig_t *sig) {
+    memset(sig, 0, sizeof(*sig));
+    sig->db_mtime = -1;
+    sig->db_size = -1;
+    struct stat st;
+    if (!host_path || stat(host_path, &st) != 0 || !S_ISREG(st.st_mode)) {
+        return -1;
+    }
+    sig->db_mtime = (long long)st.st_mtime;
+    sig->db_size = (long long)st.st_size;
+    sig->db_ino = (unsigned long long)st.st_ino;
+    stat_sig_sidecar(host_path, "-wal", &sig->wal_mtime, &sig->wal_size);
+    stat_sig_sidecar(host_path, "-journal", &sig->jrn_mtime, &sig->jrn_size);
+    return 0;
+}
+
+static int notif_list_clone(const ps4_notif_list_t *src, ps4_notif_list_t *dst) {
+    memset(dst, 0, sizeof(*dst));
+    if (!src || src->count == 0) return 0;
+    dst->items = (ps4_notif_item_t *)calloc(src->count, sizeof(*dst->items));
+    if (!dst->items) return -1;
+    dst->cap = src->count;
+    for (size_t i = 0; i < src->count; i++) {
+        const ps4_notif_item_t *s = &src->items[i];
+        ps4_notif_item_t *d = &dst->items[i];
+        memcpy(d->npwr, s->npwr, sizeof(d->npwr));
+        d->trophy_id = s->trophy_id;
+        memcpy(d->earned_at, s->earned_at, sizeof(d->earned_at));
+        if (s->name) {
+            d->name = trp_dup_utf8_capped(s->name, 512);
+            if (!d->name) { ps4_notif_free(dst); return -1; }
+        }
+        if (s->detail) {
+            d->detail = trp_dup_utf8_capped(s->detail, 4096);
+            if (!d->detail) { ps4_notif_free(dst); return -1; }
+        }
+        if (s->set_name) {
+            d->set_name = trp_dup_utf8_capped(s->set_name, 512);
+            if (!d->set_name) { ps4_notif_free(dst); return -1; }
+        }
+        dst->count++;
+    }
+    return 0;
+}
+
+static int query_notif_db(sqlite3 *db, uint32_t uid, ps4_notif_list_t *out) {
+    memset(out, 0, sizeof(*out));
+    if (!db) return -1;
+
+    sqlite3_stmt *stmt = NULL;
+    if (sqlite3_prepare_v2(db,
+            "SELECT created_date_time, raw_data FROM notification "
+            "WHERE bundle_name = 'local:Trophy' AND user_id = ?1 ORDER BY id ASC",
+            -1, &stmt, NULL) != SQLITE_OK) {
+        return -1;
+    }
+
+    sqlite3_bind_int64(stmt, 1, (sqlite3_int64)uid);
+    int rc;
+    while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
+        int64_t created_ms = sqlite3_column_int64(stmt, 0);
+        const char *raw = (const char *)sqlite3_column_text(stmt, 1);
+        ps4_notif_item_t parsed;
+        if (!parse_notif_raw_json(raw, created_ms, &parsed)) continue;
+
+        if (out->count == out->cap) {
+            size_t nc = out->cap ? out->cap * 2 : 32;
+            if (nc > 4096) nc = 4096;
+            if (out->count >= nc) {
+                free(parsed.name);
+                free(parsed.detail);
+                free(parsed.set_name);
+                rc = SQLITE_DONE;
+                break;
+            }
+            ps4_notif_item_t *p = (ps4_notif_item_t *)realloc(out->items, nc * sizeof(*p));
+            if (!p) {
+                free(parsed.name);
+                free(parsed.detail);
+                free(parsed.set_name);
+                rc = SQLITE_NOMEM;
+                break;
+            }
+            out->items = p;
+            out->cap = nc;
+        }
+        out->items[out->count++] = parsed;
+    }
+    sqlite3_finalize(stmt);
+
+    if (rc != SQLITE_DONE) {
+        ps4_notif_free(out);
+        return -1;
+    }
+    return 0;
+}
+
 void ps4_notif_free(ps4_notif_list_t *nl) {
     if (!nl) return;
     for (size_t i = 0; i < nl->count; i++) {
@@ -466,45 +601,66 @@ void ps4_notif_load_for_uid(uint32_t uid, ps4_notif_list_t *out) {
 
     char host[PATH_MAX];
     const char *host_path = rootpath(NOTIF_DB_PATH, host, sizeof(host));
-    sqlite3 *db = open_db_readonly_memory(host_path);
-    if (!db) return;
 
-    sqlite3_stmt *stmt = NULL;
-    if (sqlite3_prepare_v2(db,
-            "SELECT created_date_time, raw_data FROM notification "
-            "WHERE bundle_name = 'local:Trophy' AND user_id = ?1 ORDER BY id ASC",
-            -1, &stmt, NULL) == SQLITE_OK) {
-        sqlite3_bind_int64(stmt, 1, (sqlite3_int64)uid);
-        while (sqlite3_step(stmt) == SQLITE_ROW) {
-            int64_t created_ms = sqlite3_column_int64(stmt, 0);
-            const char *raw = (const char *)sqlite3_column_text(stmt, 1);
-            ps4_notif_item_t parsed;
-            if (!parse_notif_raw_json(raw, created_ms, &parsed)) continue;
+    ps4_notif_sig_t sig;
+    if (collect_notif_sig(host_path, &sig) != 0) return;
 
-            if (out->count == out->cap) {
-                size_t nc = out->cap ? out->cap * 2 : 32;
-                if (nc > 4096) nc = 4096;
-                if (out->count >= nc) {
-                    free(parsed.name);
-                    free(parsed.detail);
-                    free(parsed.set_name);
-                    break;
-                }
-                ps4_notif_item_t *p = (ps4_notif_item_t *)realloc(out->items, nc * sizeof(*p));
-                if (!p) {
-                    free(parsed.name);
-                    free(parsed.detail);
-                    free(parsed.set_name);
-                    break;
-                }
-                out->items = p;
-                out->cap = nc;
-            }
-            out->items[out->count++] = parsed;
+    pthread_mutex_lock(&g_notif_mu);
+    if (g_notif_cache.valid &&
+        g_notif_cache.uid == uid &&
+        strcmp(g_notif_cache.host_path, host_path) == 0 &&
+        memcmp(&g_notif_cache.sig, &sig, sizeof(sig)) == 0) {
+        ps4_notif_list_t cloned;
+        int ok = notif_list_clone(&g_notif_cache.list, &cloned);
+        pthread_mutex_unlock(&g_notif_mu);
+        if (ok == 0) {
+            *out = cloned;
+            return;
         }
-        sqlite3_finalize(stmt);
+    } else {
+        pthread_mutex_unlock(&g_notif_mu);
     }
-    sqlite3_close(db);
+
+    ps4_notif_list_t fresh;
+    memset(&fresh, 0, sizeof(fresh));
+    const char *open_mode = "none";
+    sqlite3 *db = NULL;
+    int query_ok = -1;
+
+    if (tv_sqlite_open_ro(host_path, &db, &open_mode) == 0 && db) {
+        query_ok = query_notif_db(db, uid, &fresh);
+        sqlite3_close(db);
+        db = NULL;
+    }
+
+    if (query_ok != 0) {
+        db = open_db_readonly_memory(host_path);
+        if (db) {
+            open_mode = "memory";
+            query_ok = query_notif_db(db, uid, &fresh);
+            sqlite3_close(db);
+            db = NULL;
+        }
+    }
+
+    if (query_ok != 0) {
+        ps4_notif_free(&fresh);
+        return;
+    }
+
+    ps4_notif_list_t cached;
+    if (notif_list_clone(&fresh, &cached) == 0) {
+        pthread_mutex_lock(&g_notif_mu);
+        ps4_notif_free(&g_notif_cache.list);
+        g_notif_cache.valid = 1;
+        g_notif_cache.uid = uid;
+        snprintf(g_notif_cache.host_path, sizeof(g_notif_cache.host_path), "%s", host_path);
+        g_notif_cache.sig = sig;
+        g_notif_cache.list = cached;
+        pthread_mutex_unlock(&g_notif_mu);
+    }
+
+    *out = fresh;
 }
 
 void ps4_notif_overlay_set(const ps4_notif_list_t *nl, trophy_set_t *ts, int create_missing) {
@@ -639,6 +795,7 @@ static int (*g_fs_mount)(ps4_mount_opt_t *, const char *, const char *, uint8_t 
 static int (*g_fs_umount_init)(ps4_umount_opt_t *);
 static int (*g_fs_umount)(ps4_umount_opt_t *, const char *, int, int);
 static int g_fs_state = 0; /* 0 = uninitialized, 1 = ready, -1 = unavailable */
+static pthread_mutex_t g_mount_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static void resolve_sym(pid_t pid, uint32_t handle, const char *sym, void *dst_fn) {
     intptr_t addr = kernel_dynlib_dlsym(pid, handle, sym);
@@ -692,17 +849,23 @@ static int ensure_fs_mount_api(void) {
 }
 
 static int copy_image_tmp(const char *src_host, const char *dst_host) {
-    char buf[65536];
+    enum { COPY_CHUNK = 65536 };
+    char *buf = (char *)malloc(COPY_CHUNK);
+    if (!buf) return -1;
     int in = open(src_host, O_RDONLY);
-    if (in < 0) return -1;
+    if (in < 0) {
+        free(buf);
+        return -1;
+    }
     int out = open(dst_host, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (out < 0) {
         close(in);
+        free(buf);
         return -1;
     }
     int ok = 0;
     ssize_t got;
-    while ((got = read(in, buf, sizeof(buf))) > 0) {
+    while ((got = read(in, buf, COPY_CHUNK)) > 0) {
         ssize_t written = 0;
         while (written < got) {
             ssize_t w = write(out, buf + written, (size_t)(got - written));
@@ -718,33 +881,57 @@ static int copy_image_tmp(const char *src_host, const char *dst_host) {
     if (got < 0) ok = -1;
     close(in);
     close(out);
+    free(buf);
     if (ok != 0) unlink(dst_host);
     return ok;
 }
 
+typedef struct {
+    char sk_logical[PATH_MAX];
+    char img_logical[PATH_MAX];
+    char sk_host[PATH_MAX];
+    char img_host[PATH_MAX];
+    char tmp_img_host[PATH_MAX];
+    char mnt_host[PATH_MAX];
+    char dat_logical[PATH_MAX];
+} ps4_mount_paths_t;
+
 static int load_from_mounted_img(const char *uid_hex, const char *npwr,
                                  const struct stat *img_st,
                                  trophy_set_t *ts, char out_title_id[16]) {
-    if (ensure_fs_mount_api() < 0) return -1;
+    ps4_mount_paths_t *p = (ps4_mount_paths_t *)calloc(1, sizeof(*p));
+    if (!p) return -1;
 
-    char sk_logical[PATH_MAX], img_logical[PATH_MAX];
-    char sk_host[PATH_MAX], img_host[PATH_MAX], tmp_img_host[PATH_MAX], mnt_host[PATH_MAX];
-    snprintf(sk_logical, sizeof(sk_logical), "/user/home/%s/trophy/data/%s/sealedkey", uid_hex, npwr);
-    snprintf(img_logical, sizeof(img_logical), "/user/home/%s/trophy/data/%s/trophy.img", uid_hex, npwr);
+    snprintf(p->sk_logical, sizeof(p->sk_logical), "/user/home/%s/trophy/data/%s/sealedkey", uid_hex, npwr);
+    snprintf(p->img_logical, sizeof(p->img_logical), "/user/home/%s/trophy/data/%s/trophy.img", uid_hex, npwr);
 
-    const char *sk_path = rootpath(sk_logical, sk_host, sizeof(sk_host));
-    const char *img_path = rootpath(img_logical, img_host, sizeof(img_host));
-    const char *tmp_img = rootpath(PS4_TMP_IMAGE, tmp_img_host, sizeof(tmp_img_host));
-    const char *mnt = rootpath(PS4_TMP_MOUNT, mnt_host, sizeof(mnt_host));
+    const char *sk_path = rootpath(p->sk_logical, p->sk_host, sizeof(p->sk_host));
+    const char *img_path = rootpath(p->img_logical, p->img_host, sizeof(p->img_host));
+    const char *tmp_img = rootpath(PS4_TMP_IMAGE, p->tmp_img_host, sizeof(p->tmp_img_host));
+    const char *mnt = rootpath(PS4_TMP_MOUNT, p->mnt_host, sizeof(p->mnt_host));
 
     uint8_t *sealed = (uint8_t *)calloc(1, 0x200u);
-    if (!sealed) return -1;
+    if (!sealed) {
+        free(p);
+        return -1;
+    }
 
     int sfd = open(sk_path, O_RDONLY);
     ssize_t sk_got = sfd >= 0 ? read(sfd, sealed, PS4_SEALED_LEN) : -1;
     if (sfd >= 0) close(sfd);
     if (sk_got != (ssize_t)PS4_SEALED_LEN || memcmp(sealed, "pfsSKKey", 8) != 0) {
+        ps5stats_log("ps4_trophy: sealedkey read failed for %s (got=%zd errno=%d)", npwr, sk_got, errno);
         free(sealed);
+        free(p);
+        return -1;
+    }
+
+    pthread_mutex_lock(&g_mount_mu);
+    if (ensure_fs_mount_api() < 0) {
+        pthread_mutex_unlock(&g_mount_mu);
+        memset(sealed, 0, 0x200u);
+        free(sealed);
+        free(p);
         return -1;
     }
 
@@ -753,9 +940,12 @@ static int load_from_mounted_img(const char *uid_hex, const char *npwr,
         stat(img_path, &after_st) != 0 ||
         after_st.st_mtime != img_st->st_mtime ||
         after_st.st_size != img_st->st_size) {
+        ps5stats_log("ps4_trophy: tmp copy or stat changed for %s", npwr);
         unlink(tmp_img);
+        pthread_mutex_unlock(&g_mount_mu);
         memset(sealed, 0, 0x200u);
         free(sealed);
+        free(p);
         return -1;
     }
 
@@ -780,7 +970,11 @@ static int load_from_mounted_img(const char *uid_hex, const char *npwr,
         if (ioctl_status == 0) {
             memcpy(key, sealed + PS4_SEALED_LEN, PS4_KEY_LEN);
             unsealed = 1;
+        } else {
+            ps5stats_log("ps4_trophy: unseal ioctl status=%u for %s", (unsigned)ioctl_status, npwr);
         }
+    } else {
+        ps5stats_log("ps4_trophy: pfsmgr open failed for %s (errno=%d)", npwr, errno);
     }
     memset(sealed, 0, 0x200u);
     free(sealed);
@@ -799,11 +993,14 @@ static int load_from_mounted_img(const char *uid_hex, const char *npwr,
         memset(key, 0, sizeof(key));
 
         if (handle >= 0) {
-            char dat_logical[PATH_MAX];
-            snprintf(dat_logical, sizeof(dat_logical), "%s/TRPTITLE.DAT", PS4_TMP_MOUNT);
-            mount_rc = ps5stats_read_file(dat_logical, PS4_TRPTITLE_MAX_BYTES, &dat, &dat_len, NULL);
+            snprintf(p->dat_logical, sizeof(p->dat_logical), "%s/TRPTITLE.DAT", PS4_TMP_MOUNT);
+            mount_rc = ps5stats_read_file(p->dat_logical, PS4_TRPTITLE_MAX_BYTES, &dat, &dat_len, NULL);
+            if (mount_rc != 0) {
+                ps5stats_log("ps4_trophy: TRPTITLE.DAT read failed for %s (rc=%d)", npwr, mount_rc);
+            }
             cleanup_mount(handle);
         } else {
+            ps5stats_log("ps4_trophy: mount failed for %s (handle=%d)", npwr, handle);
             rmdir(mnt);
         }
     }
@@ -812,6 +1009,8 @@ static int load_from_mounted_img(const char *uid_hex, const char *npwr,
     if (have_caps) (void)kernel_set_ucred_caps(pid, saved_caps);
     (void)kernel_set_ucred_authid(pid, saved_authid);
     unlink(tmp_img);
+    pthread_mutex_unlock(&g_mount_mu);
+    free(p);
 
     if (mount_rc != 0 || !dat) {
         free(dat);
@@ -823,6 +1022,8 @@ static int load_from_mounted_img(const char *uid_hex, const char *npwr,
     if (parsed == 0) {
         cache_write(uid_hex, npwr, (long long)img_st->st_mtime, (long long)img_st->st_size,
                     ts, out_title_id);
+    } else {
+        ps5stats_log("ps4_trophy: TRPTITLE.DAT parse failed for %s", npwr);
     }
     return parsed;
 }

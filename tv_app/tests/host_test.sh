@@ -24,7 +24,7 @@ test -s "$REPO_DIR/payload/src/trust_anchors.h"
 BEARSSL_SRCS="$(find "$REPO_DIR/survey/external/bearssl/src" -name '*.c' | sort)"
 
 mkdir -p "$TMP_DIR/obj"
-"$HOST_CC" -O2 -w -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_OMIT_WAL=0 -DSQLITE_TEMP_STORE=3 \
+"$HOST_CC" -O2 -w -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_TEMP_STORE=3 \
     -c "$REPO_DIR/survey/external/sqlite/sqlite3.c" -o "$TMP_DIR/obj/sqlite3.o"
 "$HOST_CC" -O2 -w -I"$REPO_DIR/companion/vendor/cjson" \
     -c "$REPO_DIR/companion/vendor/cjson/cJSON.c" -o "$TMP_DIR/obj/cJSON.o"
@@ -57,12 +57,13 @@ int __wrap_clock_gettime(clockid_t id, struct timespec *ts) {
     return rc;
 }
 C
-"$HOST_CC" -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -O2 -DHOST_TEST -DSYNC_INTERVAL_SEC=2 -pthread \
+"$HOST_CC" -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -Wframe-larger-than=24576 -O2 -DHOST_TEST -DSYNC_INTERVAL_SEC=2 -pthread \
     "$TMP_DIR/clock.c" -Wl,--wrap=clock_gettime \
     -I"$TV_DIR/src" -I"$TMP_DIR" -I"$REPO_DIR/payload/src" \
     -I"$REPO_DIR/survey/external/bearssl/inc" -I"$REPO_DIR/survey/external/sqlite" -I"$REPO_DIR/companion/vendor/cjson" \
     "$TV_DIR/src/main.c" \
     "$TV_DIR/src/tv_common.c" \
+    "$TV_DIR/src/tv_db.c" \
     "$TV_DIR/src/collector.c" \
     "$TV_DIR/src/trophy_ps4.c" \
     "$TV_DIR/src/activity_time.c" \
@@ -85,21 +86,22 @@ if [ -n "${TV_HOST_OUTPUT:-}" ]; then
     cp "$TMP_DIR/tv-host" "$TV_HOST_OUTPUT"
 fi
 
-"$HOST_CC" -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -O2 -DHOST_TEST -pthread \
+"$HOST_CC" -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -Wframe-larger-than=24576 -O2 -DHOST_TEST -pthread \
     -I"$TV_DIR/src" -I"$REPO_DIR/payload/src" -I"$REPO_DIR/survey/external/bearssl/inc" \
     "$TV_DIR/tests/clock_policy.c" "$TV_DIR/src/tv_common.c" $BEARSSL_OBJS -o "$TMP_DIR/clock-policy"
 PS5STATS_ROOT="$TMP_DIR/policy" "$TMP_DIR/clock-policy"
 PS5STATS_ROOT="$TMP_DIR/policy" "$TMP_DIR/clock-policy" restart
-"$HOST_CC" -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -O2 -DHOST_TEST -pthread \
+"$HOST_CC" -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -Wframe-larger-than=24576 -O2 -DHOST_TEST -pthread \
     -I"$TV_DIR/src" -I"$REPO_DIR/payload/src" -I"$REPO_DIR/survey/external/bearssl/inc" \
     -I"$REPO_DIR/survey/external/sqlite" -I"$REPO_DIR/companion/vendor/cjson" \
-    "$TV_DIR/tests/trophy_ps4_unit.c" "$TV_DIR/src/trophy_ps4.c" "$TV_DIR/src/tv_common.c" \
+    "$TV_DIR/tests/trophy_ps4_unit.c" "$TV_DIR/src/trophy_ps4.c" "$TV_DIR/src/tv_common.c" "$TV_DIR/src/tv_db.c" \
     "$TMP_DIR/obj/cJSON.o" "$TMP_DIR/obj/sqlite3.o" $BEARSSL_OBJS -o "$TMP_DIR/trophy-ps4-unit"
 "$TMP_DIR/trophy-ps4-unit" "$TV_DIR/tests/fixtures/trptitle_ps4.dat"
 python3 "$TV_DIR/tests/activity_time.py" "$TMP_DIR/tv-host"
 python3 "$TV_DIR/tests/time_fields.py" "$TMP_DIR/tv-host"
 python3 "$TV_DIR/tests/play_clock.py" "$TMP_DIR/tv-host"
 python3 "$TV_DIR/tests/ps4_trophies.py" "$TMP_DIR/tv-host" "$TV_DIR/tests/fixtures/trptitle_ps4.dat"
+python3 "$TV_DIR/tests/wal_and_rescan.py" "$TMP_DIR/tv-host"
 
 ROOT_DIR="$TMP_DIR/root"
 python3 "$REPO_DIR/tests/make_v1_fixtures.py" "$ROOT_DIR"

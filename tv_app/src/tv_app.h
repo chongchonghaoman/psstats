@@ -7,7 +7,7 @@
 #include <stdint.h>
 #include <time.h>
 
-#define PSSTATS_TV_VERSION      "0.3.2"
+#define PSSTATS_TV_VERSION      "0.3.3"
 #define PSSTATS_TV_PORT         7788
 #define TV_MAX_LIBRARY          500
 #define PSSTATS_TILE_ID         "PSST00001"
@@ -41,6 +41,8 @@ typedef struct tv_snapshot {
     int activity_sessions;
     const char *activity_status;
     const char *scan_status; /* Static diagnostic code, no player identifiers. */
+    const char *app_db_mode;
+    const char *log_db_mode;
     time_t captured_at;
 } tv_snapshot_t;
 

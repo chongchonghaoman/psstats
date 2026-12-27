@@ -6,6 +6,7 @@
 #include "tile.h"
 #include "tv_app.h"
 
+#include <errno.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +24,17 @@ int sceSystemServiceLaunchWebBrowser(const char *uri, void *);
 #endif
 
 static tv_runtime_t g_rt;
+
+static int start_worker_thread(pthread_t *tid, void *(*fn)(void *), void *arg, size_t stack_bytes) {
+    pthread_attr_t attr;
+    if (pthread_attr_init(&attr) != 0) {
+        return -1;
+    }
+    (void)pthread_attr_setstacksize(&attr, stack_bytes);
+    int rc = pthread_create(tid, &attr, fn, arg);
+    pthread_attr_destroy(&attr);
+    return rc;
+}
 
 static void handle_stop_signal(int sig) {
     (void)sig;
@@ -56,9 +68,8 @@ int main(void) {
     g_rt.fw_version = kernel_get_fw_version();
     g_rt.netctl_rc = sceNetCtlInit();
     g_rt.usersvc_rc = sceUserServiceInitialize(NULL);
-    if (g_rt.usersvc_rc != 0) {
-        ps5stats_log("sceUserServiceInitialize rc=0x%08x", (unsigned)g_rt.usersvc_rc);
-    }
+    ps5stats_log("system: fw=0x%08x netctl=0x%08x usersvc=0x%08x",
+                 (unsigned)g_rt.fw_version, (unsigned)g_rt.netctl_rc, (unsigned)g_rt.usersvc_rc);
 #else
     g_rt.fw_version = 0x11600005u;
     const char *test_fw = getenv("PSSTATS_TEST_FW");
@@ -103,12 +114,14 @@ int main(void) {
     pthread_mutex_unlock(&g_rt.mu);
 
     pthread_t http_tid, sync_tid;
-    if (pthread_create(&http_tid, NULL, tv_httpd_thread, &g_rt) != 0) {
+    if (start_worker_thread(&http_tid, tv_httpd_thread, &g_rt, 1024u * 1024u) != 0) {
+        ps5stats_log("fatal: failed to start httpd thread (errno=%d)", errno);
         close(listen_fd);
         tv_snapshot_free(&g_rt.snap);
         return 1;
     }
-    if (pthread_create(&sync_tid, NULL, cloud_sync_thread, &g_rt) != 0) {
+    if (start_worker_thread(&sync_tid, cloud_sync_thread, &g_rt, 1024u * 1024u) != 0) {
+        ps5stats_log("fatal: failed to start cloud_sync thread (errno=%d)", errno);
         g_rt.stop_requested = 1;
         pthread_join(http_tid, NULL);
         tv_snapshot_free(&g_rt.snap);
@@ -137,6 +150,7 @@ int main(void) {
     }
 
     play_clock_run(&g_rt);
+    ps5stats_log("main: play_clock_run returned (stop=%d), joining threads", (int)g_rt.stop_requested);
     pthread_join(http_tid, NULL);
     cloud_sync_shutdown();
     pthread_join(sync_tid, NULL);

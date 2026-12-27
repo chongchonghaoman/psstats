@@ -25,7 +25,7 @@ const LIMIT = 4 * 1024 * 1024;
 const escape = value => String(value ?? "").replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const msg = key => t(`member.${key}`);
 function consoleDownloadLink(className) {
-  return `<a class="${className}" href="/downloads/psstats-connect.elf?v=0.3.2" download="psstats-connect.elf">${msg("download_console")}</a>`;
+  return `<a class="${className}" href="/downloads/psstats-connect.elf?v=0.3.3" download="psstats-connect.elf">${msg("download_console")}</a>`;
 }
 const knownErrors = new Set(["username_taken","invalid_username","invalid_password","invalid_credentials","rate_limited","invalid_profile","invalid_capture_time","older_profile","invalid_or_expired_code","code_already_used","binding_inactive","unauthorized","no_profile","payload_too_large","archive_too_large","google_unavailable","google_expired","auth_unavailable"]);
 function requestError(code) {

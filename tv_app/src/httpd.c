@@ -16,6 +16,7 @@
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 static int send_all(int fd, const void *buf, size_t len) {
@@ -239,15 +240,14 @@ static void handle_api_state(int cfd, tv_runtime_t *rt) {
     jb_free(&jb);
 }
 
-static void handle_client(int cfd, tv_runtime_t *rt, int *quit) {
+static void handle_client_with_buf(int cfd, tv_runtime_t *rt, int *quit, char *req, size_t req_cap) {
     struct timeval io_tv = {.tv_sec = 5, .tv_usec = 0};
     (void)setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &io_tv, sizeof(io_tv));
     (void)setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &io_tv, sizeof(io_tv));
 
-    char req[4096];
     size_t total = 0;
-    while (total + 1 < sizeof(req)) {
-        ssize_t n = recv(cfd, req + total, sizeof(req) - 1 - total, 0);
+    while (total + 1 < req_cap) {
+        ssize_t n = recv(cfd, req + total, req_cap - 1 - total, 0);
         if (n <= 0) break;
         total += (size_t)n;
         req[total] = '\0';
@@ -293,6 +293,8 @@ static void handle_client(int cfd, tv_runtime_t *rt, int *quit) {
             cloud_sync_lock_state(&st);
             const char *scan = rt->snap.scan_status ? rt->snap.scan_status : "no_user";
             const char *activity = rt->snap.activity_status ? rt->snap.activity_status : "no_user";
+            const char *app_db = rt->snap.app_db_mode ? rt->snap.app_db_mode : "unknown";
+            const char *log_db = rt->snap.log_db_mode ? rt->snap.log_db_mode : "unknown";
             int recovered = rt->snap.activity_games, sessions = rt->snap.activity_sessions;
             int library = rt->snap.library_count, unknown = rt->snap.unknown_times;
             int port = rt->port, games = rt->snap.games_count, tgames = rt->snap.trophy_games_count;
@@ -310,11 +312,12 @@ static void handle_client(int cfd, tv_runtime_t *rt, int *quit) {
                 "\"port\":%d,\"ip\":\"%s\",\"pid\":%ld,\"fw\":\"0x%08x\","
                 "\"games\":%d,\"trophy_games\":%d,\"linked\":%s,"
                 "\"owner\":%u,\"scan\":\"%s\",\"library\":%d,\"unknown_times\":%d,\"last_sync\":%lld,"
-                "\"activity\":\"%s\",\"activity_games\":%d,\"activity_sessions\":%d,"
+                "\"activity\":\"%s\",\"app_db\":\"%s\",\"log_db\":\"%s\","
+                "\"activity_games\":%d,\"activity_sessions\":%d,"
                 "\"tile_rc\":%d,\"browser_rc\":%d,\"uptime_sec\":%lld}\n",
                 PSSTATS_TV_VERSION, port, ip, pid, fw, games, tgames,
                 st.linked ? "true" : "false", st.owner, scan, library, unknown, st.last_sync_at,
-                activity, recovered, sessions, trc, brc, up);
+                activity, app_db, log_db, recovered, sessions, trc, brc, up);
             if (n > 0 && (size_t)n < sizeof(health)) {
                 send_response(cfd, 200, "OK", "application/json; charset=utf-8", health, (size_t)n);
             }
@@ -349,7 +352,7 @@ static void handle_client(int cfd, tv_runtime_t *rt, int *quit) {
             if (!*size_text || strspn(size_text, "0123456789") != strlen(size_text)) return;
             size_t length = strtoul(size_text, NULL, 10);
             size_t header = (size_t)(end - req) + 4;
-            if (length > sizeof(req) - header - 1) return;
+            if (length > req_cap - header - 1) return;
             while (total < header + length) {
                 ssize_t n = recv(cfd, req + total, header + length - total, 0);
                 if (n <= 0) return;
@@ -427,11 +430,47 @@ static void handle_client(int cfd, tv_runtime_t *rt, int *quit) {
     send_response(cfd, 405, "Method Not Allowed", "text/plain; charset=utf-8", ma, sizeof(ma) - 1);
 }
 
+static void handle_client(int cfd, tv_runtime_t *rt, int *quit) {
+    enum { HTTP_REQ_CAP = 4096 };
+    char *req = (char *)malloc(HTTP_REQ_CAP);
+    if (!req) return;
+    handle_client_with_buf(cfd, rt, quit, req, HTTP_REQ_CAP);
+    free(req);
+}
+
+static int is_transient_accept_err(int err) {
+    switch (err) {
+    case EINTR:
+    case EAGAIN:
+#if defined(EWOULDBLOCK) && EWOULDBLOCK != EAGAIN
+    case EWOULDBLOCK:
+#endif
+    case ECONNABORTED:
+    case ECONNRESET:
+    case ENETDOWN:
+    case ENOPROTOOPT:
+    case EHOSTDOWN:
+    case EHOSTUNREACH:
+    case EOPNOTSUPP:
+    case ENETUNREACH:
+#ifdef EPROTO
+    case EPROTO:
+#endif
+#ifdef ENONET
+    case ENONET:
+#endif
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 void *tv_httpd_thread(void *arg) {
     tv_runtime_t *rt = (tv_runtime_t *)arg;
     if (!rt || rt->listen_fd < 0) return NULL;
 
     int quit = 0;
+    int transient_logged = 0;
 
     while (!quit && !rt->stop_requested) {
         fd_set rfds;
@@ -441,6 +480,7 @@ void *tv_httpd_thread(void *arg) {
         int sel = select(rt->listen_fd + 1, &rfds, NULL, NULL, &tv);
         if (sel < 0) {
             if (errno == EINTR) continue;
+            ps5stats_log("httpd: select failed errno=%d (%s)", errno, strerror(errno));
             break;
         }
         if (sel == 0) continue;
@@ -450,12 +490,26 @@ void *tv_httpd_thread(void *arg) {
         int cfd = accept(rt->listen_fd, (struct sockaddr *)&peer, &plen);
         if (cfd < 0) {
             if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) continue;
+            if (is_transient_accept_err(errno)) {
+                if (!transient_logged) {
+                    ps5stats_log("httpd: transient accept errno=%d (%s)", errno, strerror(errno));
+                    transient_logged = 1;
+                }
+                const struct timespec pause_ts = {0, 10000000};
+                nanosleep(&pause_ts, NULL);
+                continue;
+            }
+            ps5stats_log("httpd: accept failed errno=%d (%s)", errno, strerror(errno));
             break;
         }
+        transient_logged = 0;
         handle_client(cfd, rt, &quit);
         close(cfd);
     }
 
+    if (!quit && !rt->stop_requested) {
+        ps5stats_log("httpd: server loop exited unexpectedly");
+    }
     rt->stop_requested = 1;
     close(rt->listen_fd);
     rt->listen_fd = -1;

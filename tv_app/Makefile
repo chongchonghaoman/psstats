@@ -26,7 +26,7 @@ TRUST_H     := $(PAYLOAD_SRC)/trust_anchors.h
 ASSETS_H    := $(BUILD_DIR)/tv_assets.h
 CERT_FILES  := $(wildcard $(CERTS_DIR)/*.pem)
 
-SRCS        := src/main.c src/tv_common.c src/collector.c src/trophy_ps4.c src/activity_time.c src/time_fields.c src/play_clock.c src/cloud_sync.c src/cover_sync.c src/cover_image.c src/tile.c src/httpd.c
+SRCS        := src/main.c src/tv_common.c src/tv_db.c src/collector.c src/trophy_ps4.c src/activity_time.c src/time_fields.c src/play_clock.c src/cloud_sync.c src/cover_sync.c src/cover_image.c src/tile.c src/httpd.c
 OBJS        := $(patsubst src/%.c,$(BUILD_DIR)/%.o,$(SRCS))
 OBJS        += $(BUILD_DIR)/net.o $(BUILD_DIR)/config.o $(BUILD_DIR)/json.o $(BUILD_DIR)/cJSON.o
 OBJS        += $(BUILD_DIR)/miniz.o
@@ -35,11 +35,11 @@ BEARSSL_SRCS := $(shell find $(BEARSSL_DIR)/src -name '*.c' | sort)
 BEARSSL_OBJS := $(patsubst $(BEARSSL_DIR)/src/%.c,$(BUILD_DIR)/bearssl/%.o,$(BEARSSL_SRCS))
 SQLITE_O     := $(BUILD_DIR)/sqlite3.o
 
-CFLAGS      := -std=c11 -Wall -Wextra -Werror -O2 -g -Isrc -I$(BUILD_DIR) -I$(PAYLOAD_SRC) -I$(BEARSSL_DIR)/inc -I$(SQLITE_DIR) -I$(CJSON_DIR)
-PAY_CF      := -Wall -Werror -O2 -g -I$(PAYLOAD_SRC) -I$(BEARSSL_DIR)/inc
+CFLAGS      := -std=c11 -Wall -Wextra -Werror -Wframe-larger-than=8192 -O2 -g -Isrc -I$(BUILD_DIR) -I$(PAYLOAD_SRC) -I$(BEARSSL_DIR)/inc -I$(SQLITE_DIR) -I$(CJSON_DIR)
+PAY_CF      := -Wall -Werror -Wframe-larger-than=8192 -O2 -g -I$(PAYLOAD_SRC) -I$(BEARSSL_DIR)/inc
 BEARSSL_CF  := -O2 -w -DBR_USE_UNIX_TIME=1 -DBR_USE_URANDOM=0 -DBR_RDRAND=0 -I$(BEARSSL_DIR)/inc -I$(BEARSSL_DIR)/src
 SQLITE_CF   := -O2 -w -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION \
-               -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_OMIT_WAL=0 -DSQLITE_TEMP_STORE=3
+               -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_TEMP_STORE=3
 MINIZ_CF    := -I$(MINIZ_DIR) -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_STDIO -DMINIZ_NO_TIME
 
 LDFLAGS     := -lpthread -lSceSystemService -lSceUserService -lSceAppInstUtil -lSceNetCtl -lSceNet -lSceSsl -lSceHttp2 -lSceRandom
@@ -66,6 +66,7 @@ $(BUILD_DIR)/cover_image.o: CFLAGS += $(MINIZ_CF)
 $(BUILD_DIR)/cover_image.o: vendor/stb/stb_image.h vendor/stb/stb_image_write.h src/cover_image.h
 $(BUILD_DIR)/cover_sync.o $(BUILD_DIR)/collector.o: src/cover_image.h src/collector.h
 $(BUILD_DIR)/trophy_ps4.o $(BUILD_DIR)/collector.o: src/trophy_ps4.h
+$(BUILD_DIR)/collector.o $(BUILD_DIR)/trophy_ps4.o $(BUILD_DIR)/activity_time.o $(BUILD_DIR)/time_fields.o $(BUILD_DIR)/tv_db.o: src/tv_db.h
 $(BUILD_DIR)/activity_time.o $(BUILD_DIR)/collector.o: src/activity_time.h
 $(BUILD_DIR)/time_fields.o $(BUILD_DIR)/activity_time.o $(BUILD_DIR)/collector.o: src/time_fields.h
 $(BUILD_DIR)/main.o $(BUILD_DIR)/play_clock.o $(BUILD_DIR)/collector.o $(BUILD_DIR)/cloud_sync.o: src/play_clock.h

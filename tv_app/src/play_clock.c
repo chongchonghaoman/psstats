@@ -61,6 +61,8 @@ typedef struct {
     int app, stopped, failed;
     char id[16];
     int64_t ms, wall;
+    const char *fail_reason;
+    int fail_code;
 } sample_t;
 
 static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
@@ -74,7 +76,11 @@ static struct {
     uint32_t instance_owner;
     int64_t written_ms, rescan_ms, last_auto_ms;
     uint32_t rescan_owner;
-    int rescan_app, checked_app;
+    int rescan_app, checked_app, checked_attempts;
+    int64_t checked_next_ms;
+    int last_fail_code;
+    const char *last_fail_reason;
+    int64_t last_fail_log_ms;
     uint32_t member_uid;
     unsigned char member[32], seed[32];
     int established, separate, adopt_local;
@@ -471,7 +477,9 @@ static sample_t read_sample(void) {
     long long ms = 0;
     int n = fscanf(f,"%d %d %63s %lld",&s.app,&focus,title,&ms);
     fclose(f);
-    if (n < 3) return (sample_t){.failed=1};
+    if (n < 3) {
+        return (sample_t){.failed=1, .fail_reason="host_fixture_short"};
+    }
     if (!s.app) s.stopped = 1;
     if (n == 4) s.ms = ms;
 #else
@@ -480,7 +488,11 @@ static sample_t read_sample(void) {
 #endif
     if (s.app <= 0) return s;
     uint32_t uid = foreground_user();
-    if (!uid) { s.failed=1; return s; }
+    if (!uid) {
+        s.failed = 1;
+        s.fail_reason = "fg_user";
+        return s;
+    }
 #ifndef HOST_TEST
     /* The leading word of the focused-app status is the app ID. Both
        output regions are private aligned scratch space, never persisted. */
@@ -491,10 +503,21 @@ static sample_t read_sample(void) {
         memset(extra,0,sizeof(extra));
         result = other_focus(status,extra);
     }
-    if (result != 0) { s.failed=1; return s; }
+    if (result != 0) {
+        s.failed = 1;
+        s.fail_reason = "focused_app";
+        s.fail_code = result;
+        return s;
+    }
     memcpy(&focus,status,sizeof(focus));
     if (focus != s.app) return s;
-    if (app_title(s.app,title) != 0 || !title[0]) { s.failed=1; return s; }
+    int trc = app_title(s.app,title);
+    if (trc != 0 || !title[0]) {
+        s.failed = 1;
+        s.fail_reason = "app_title";
+        s.fail_code = trc;
+        return s;
+    }
     if (running_app() != s.app) return s;
 #endif
     title[sizeof(title)-1] = 0;
@@ -511,7 +534,15 @@ static unsigned process_sample(sample_t s, int64_t now) {
     pthread_mutex_lock(&mu);
     unsigned delay = s.app <= 0 ? 5 : s.uid ? 1 : 2;
     if (s.failed) {
-        if (!clock_state.api_error) ps5stats_log("clock: player or focus unavailable, backing off");
+        if (!clock_state.api_error ||
+            (now - clock_state.last_fail_log_ms >= 60000 &&
+             (clock_state.last_fail_code != s.fail_code || clock_state.last_fail_reason != s.fail_reason))) {
+            ps5stats_log("clock: player or focus unavailable (%s rc=0x%x), backing off",
+                         s.fail_reason ? s.fail_reason : "unknown", (unsigned)s.fail_code);
+            clock_state.last_fail_log_ms = now;
+            clock_state.last_fail_reason = s.fail_reason;
+            clock_state.last_fail_code = s.fail_code;
+        }
         if (clock_state.api_error < 5) ++clock_state.api_error;
         delay = clock_state.api_error == 5 ? 30 : 1u << clock_state.api_error;
     } else clock_state.api_error = 0;
@@ -529,6 +560,8 @@ static unsigned process_sample(sample_t s, int64_t now) {
     uint32_t closed_uid = s.stopped && old_app > 0 ? clock_state.instance_owner : 0;
     if (s.stopped && clock_state.instance) {
         clock_state.checked_app = 0;
+        clock_state.checked_attempts = 0;
+        clock_state.checked_next_ms = 0;
         if (closed_uid == l->uid) {
             for (uint32_t i=0; i<l->count; i++) {
                 if (l->rows[i].instance == old_app) {
@@ -542,16 +575,27 @@ static unsigned process_sample(sample_t s, int64_t now) {
         if (remember_instance(s.app,s.uid)) clock_state.instance = -1;
     }
     int in_menu = s.app > 0 && !s.uid && !s.failed;
-    /* A game installed after launch gets one chance to appear in this
-       player's DB. Never count an unverified title or keep rescanning it. */
+    /* A game installed after launch may lag in app.db WAL/checkpoint; retry
+       rescan a few times cleanly, without counting unverified titles. */
     if (!game && s.uid && s.uid == l->uid && s.uid == clock_state.instance_owner &&
-        s.app != clock_state.checked_app && strlen(s.id)==9 &&
+        strlen(s.id)==9 &&
         (!strncmp(s.id,"PPSA",4) || !strncmp(s.id,"CUSA",4)) &&
         strspn(s.id+4,"0123456789")==5) {
-        clock_state.checked_app = s.app;
-        clock_state.rescan_ms = now + EXIT_SETTLE_MS;
-        clock_state.rescan_owner = s.uid;
-        clock_state.rescan_app = s.app;
+        if (s.app != clock_state.checked_app) {
+            clock_state.checked_app = s.app;
+            clock_state.checked_attempts = 0;
+            clock_state.checked_next_ms = 0;
+        }
+        if (clock_state.checked_attempts < 4 &&
+            (!clock_state.checked_next_ms || now >= clock_state.checked_next_ms)) {
+            clock_state.checked_attempts++;
+            clock_state.checked_next_ms = now + 20000;
+            clock_state.rescan_ms = now + EXIT_SETTLE_MS;
+            clock_state.rescan_owner = s.uid;
+            clock_state.rescan_app = s.app;
+            ps5stats_log("clock: title %s not in allowlist yet (app=0x%x attempt=%d/4), scheduling rescan",
+                         s.id, (unsigned)s.app, clock_state.checked_attempts);
+        }
     }
     if (!game || clock_state.instance != s.app || s.uid != clock_state.instance_owner || s.ms <= 0) {
         if (s.uid && delay == 1) delay = 2;
@@ -623,10 +667,11 @@ uint32_t play_clock_scan_owner(void) {
 }
 
 void play_clock_run(tv_runtime_t *rt) {
+    ps5stats_log("clock: watcher started (ready=%d)", clock_state.ready);
     if (!clock_state.ready) return;
     while (!rt->stop_requested) {
         sample_t s = read_sample();
-        unsigned seconds = process_sample(s,mono_ms());
+        unsigned seconds = process_sample(s, mono_ms());
 #ifdef HOST_TEST
         (void)seconds;
         const struct timespec delay = {0,50000000};

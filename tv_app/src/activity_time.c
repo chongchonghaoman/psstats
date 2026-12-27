@@ -1,5 +1,6 @@
 #include "activity_time.h"
 #include "time_fields.h"
+#include "tv_db.h"
 #include "sqlite3.h"
 
 #include <stdio.h>
@@ -408,8 +409,7 @@ const char *activity_read_all(const char *uri, uint32_t uid, activity_title_t *t
     sessions_t *sessions = NULL;
     const char *status = "unavailable";
     const char *slots[4] = {"NULL", "NULL", "NULL", "NULL"};
-    int flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_NOMUTEX;
-    if (sqlite3_open_v2(uri, &db, flags, NULL) != SQLITE_OK) goto done;
+    if (tv_sqlite_open_ro(uri, &db, NULL) != SQLITE_OK) goto done;
     status = "read_error";
     struct timespec deadline;
     if (clock_gettime(CLOCK_MONOTONIC, &deadline)) goto done;

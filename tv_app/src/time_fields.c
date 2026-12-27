@@ -1,5 +1,6 @@
 #include "time_fields.h"
 #include "tv_app.h"
+#include "tv_db.h"
 #include "bearssl_hash.h"
 #include "json.h"
 #include <ctype.h>
@@ -453,9 +454,8 @@ char *time_fields_collect(sqlite3 *db, const char *icon_table, const char *log_u
     }
     const char *app = scan_app(&p,db,icon_table);
     sqlite3 *logs = NULL;
-    int flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_NOMUTEX;
-    if (sqlite3_open_v2(log_uri,&logs,flags,NULL) != SQLITE_OK ||
-        sqlite3_exec(logs,"PRAGMA query_only=1",NULL,NULL,NULL) != SQLITE_OK) {
+    if (tv_sqlite_open_ro(log_uri, &logs, NULL) != SQLITE_OK ||
+        sqlite3_exec(logs, "PRAGMA query_only=1", NULL, NULL, NULL) != SQLITE_OK) {
         if (logs) sqlite3_close(logs);
         logs = NULL;
     }
