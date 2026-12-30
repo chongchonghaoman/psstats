@@ -487,10 +487,19 @@ static void walk_ucp_meta(const cJSON *node, trophy_set_t *ts, int depth) {
     static const char *const set_keys[] = {"trophySetName", "titleName", "setTitle", "title"};
 
     if (cJSON_IsObject(node) && !ts->set_name) {
-        const char *sn = parse_str_field(node, set_keys, sizeof(set_keys) / sizeof(*set_keys));
-        /* Only pick top-level / non-trophy object setName */
-        if (sn && parse_id_json(node) < 0) {
-            ts->set_name = dup_utf8_capped(sn, 512);
+        const cJSON *tm = cJSON_GetObjectItemCaseSensitive(node, "titleMetadata");
+        if (cJSON_IsObject(tm)) {
+            const cJSON *tname = cJSON_GetObjectItemCaseSensitive(tm, "name");
+            if (cJSON_IsString(tname) && tname->valuestring && tname->valuestring[0] != '\0') {
+                ts->set_name = dup_utf8_capped(tname->valuestring, 512);
+            }
+        }
+        if (!ts->set_name) {
+            const char *sn = parse_str_field(node, set_keys, sizeof(set_keys) / sizeof(*set_keys));
+            /* Only pick top-level / non-trophy object setName */
+            if (sn && parse_id_json(node) < 0) {
+                ts->set_name = dup_utf8_capped(sn, 512);
+            }
         }
     }
 
@@ -564,7 +573,8 @@ static int parse_trophy_ucp(const char *npwr, trophy_set_t *ts, uint8_t **out_ic
     uint64_t fsize = (uint64_t)st.st_size;
     uint8_t hdr[UCP_HEADER_SIZE];
     if (read_fd_exact(fd, hdr, sizeof(hdr)) != 0 ||
-        !(hdr[0] == 0x0A && hdr[1] == 0xC6 && hdr[2] == 0x28 && hdr[3] == 0xB2)) {
+        !((hdr[0] == 0x0A && hdr[1] == 0xC6 && hdr[2] == 0x28 && hdr[3] == 0xB2) ||
+          (hdr[0] == 0xB2 && hdr[1] == 0x28 && hdr[2] == 0xC6 && hdr[3] == 0x0A))) {
         close(fd);
         return -1;
     }
@@ -1132,6 +1142,19 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
                 trophy_set_free(&ts);
                 continue;
             }
+            int matched = 0;
+            for (size_t i = 0; i < n_games; i++) {
+                if (games[i].npwr[0] == '\0' && strcmp(games[i].platform, "ps5") == 0 &&
+                    strcasecmp(games[i].name, ts.set_name) == 0) {
+                    memcpy(games[i].npwr, nde->d_name, 13);
+                    games[i].trophies = ts;
+                    if (!games[i].has_cover && has_ic) games[i].has_cover = 1;
+                    out->trophy_games_count++;
+                    matched = 1;
+                    break;
+                }
+            }
+            if (matched) continue;
             collected_game_t *g = &games[n_games];
             memset(g, 0, sizeof(*g));
             memcpy(g->title_id, nde->d_name, 13);
