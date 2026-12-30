@@ -615,8 +615,13 @@ static int parse_trophy_ucp(const char *npwr, trophy_set_t *ts, uint8_t **out_ic
             } else if (conf_idx < 0) {
                 conf_idx = (int)i;
             }
-        } else if (out_icon && icon_idx < 0 && strcasecmp(name, "icon0.png") == 0) {
-            icon_idx = (int)i;
+        } else if (out_icon &&
+                   (strcasecmp(name, "icon0.png") == 0 ||
+                    (nlen > 10 && strncasecmp(name, "icon0_", 6) == 0 &&
+                     strcasecmp(name + nlen - 4, ".png") == 0))) {
+            if (icon_idx < 0 || strcasecmp(name, "icon0.png") == 0) {
+                icon_idx = (int)i;
+            }
         }
     }
 
@@ -712,6 +717,27 @@ static int has_cover_for_title(const char *title_id) {
     return 0;
 }
 
+typedef struct {
+    char title_id[16];
+    char npwr[16];
+} cover_npwr_entry_t;
+
+static cover_npwr_entry_t g_cover_npwr_map[TV_MAX_LIBRARY];
+static size_t g_cover_npwr_count = 0;
+
+static void remember_cover_npwr(const char *title_id, const char *npwr) {
+    if (!title_id || !npwr || !is_valid_npwr(npwr) || g_cover_npwr_count >= TV_MAX_LIBRARY) return;
+    for (size_t i = 0; i < g_cover_npwr_count; i++) {
+        if (strcasecmp(g_cover_npwr_map[i].title_id, title_id) == 0) {
+            snprintf(g_cover_npwr_map[i].npwr, sizeof(g_cover_npwr_map[i].npwr), "%s", npwr);
+            return;
+        }
+    }
+    snprintf(g_cover_npwr_map[g_cover_npwr_count].title_id, sizeof(g_cover_npwr_map[0].title_id), "%s", title_id);
+    snprintf(g_cover_npwr_map[g_cover_npwr_count].npwr, sizeof(g_cover_npwr_map[0].npwr), "%s", npwr);
+    g_cover_npwr_count++;
+}
+
 int collector_read_cover(const char *title_id, uint8_t **out_buf, size_t *out_len) {
     *out_buf = NULL;
     *out_len = 0;
@@ -742,6 +768,11 @@ int collector_read_cover(const char *title_id, uint8_t **out_buf, size_t *out_le
         if (err == EFBIG) status = COVER_TOO_LARGE;
         else if (err != ENOENT && status == COVER_ABSENT) status = COVER_READ_ERROR;
         free(buf);
+    }
+    for (size_t i = 0; i < g_cover_npwr_count; i++) {
+        if (strcasecmp(g_cover_npwr_map[i].title_id, title_id) == 0) {
+            return parse_trophy_ucp(g_cover_npwr_map[i].npwr, NULL, out_buf, out_len);
+        }
     }
     return status;
 }
@@ -1148,7 +1179,10 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
                     strcasecmp(games[i].name, ts.set_name) == 0) {
                     memcpy(games[i].npwr, nde->d_name, 13);
                     games[i].trophies = ts;
-                    if (!games[i].has_cover && has_ic) games[i].has_cover = 1;
+                    if (!games[i].has_cover && has_ic) {
+                        games[i].has_cover = 1;
+                        remember_cover_npwr(games[i].title_id, nde->d_name);
+                    }
                     out->trophy_games_count++;
                     matched = 1;
                     break;
