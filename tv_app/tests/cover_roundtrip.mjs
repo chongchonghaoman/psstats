@@ -10,6 +10,7 @@ import {createServer} from "node:http";
 import {createRequire} from "node:module";
 import {tmpdir} from "node:os";
 import {join, resolve} from "node:path";
+import {fileURLToPath} from "node:url";
 import {setTimeout as wait} from "node:timers/promises";
 import * as handlers from "../../server/lib/profileHandlers.js";
 import {handleDeviceMerge} from "../../server/lib/deviceMerge.js";
@@ -60,7 +61,36 @@ async function listen(server) {
   return server.address().port;
 }
 
-async function trial(images, {rejectFirst, retryOne, expectError, quota} = {}) {
+// The public server currently accepts single covers. Exercise the batch client
+// against a protocol fixture as well, reusing real single-cover validation and storage.
+async function batchFixture(req, body, slots, env, store) {
+  const results = [];
+  let offset = body.indexOf(10) + 1;
+  for (const {bytes, titleIds, sha256} of slots) {
+    const image = body.subarray(offset, offset + bytes);
+    offset += bytes;
+    let status = 200;
+    for (const id of titleIds) {
+      const headers = new Headers(req.headers);
+      headers.set("content-length", String(bytes));
+      headers.set("x-ps5stats-title-id", id);
+      headers.set("x-object-sha256", sha256);
+      const request = new Request("http://127.0.0.1/api/device/cover", {method: "POST", headers, body: image});
+      try {
+        status = (await handlers.handleDeviceCoverUpload(request, env, store)).status;
+      } catch (err) {
+        if (err.message !== "injected failure") throw err;
+        status = 500;
+      }
+      if (status !== 200) break;
+    }
+    results.push({sha256, status, ok: status === 200});
+  }
+  return Response.json({ok: true, results});
+}
+
+async function trial(images, {rejectFirst, retryOne, expectError, quota, ucp = false} = {}) {
+  const simulateBatch = legacy && !benchmark && !process.argv.includes("--compat") && !ucp;
   const root = await mkdtemp(join(tmpdir(), "cover-sync-"));
   const env = {PS5_SESSION_SECRET: randomBytes(32).toString("hex"), PS5_QUOTA_BYTES: quota};
   const blobs = makeFakeStore();
@@ -84,7 +114,7 @@ async function trial(images, {rejectFirst, retryOne, expectError, quota} = {}) {
     try {
       assert.equal(req.method, "POST");
       const handler = routes[req.url];
-      assert.equal(typeof handler, "function");
+      if (!simulateBatch || !req.url.endsWith("/batch-v1")) assert.equal(typeof handler, "function");
       const parts = [];
       for await (const part of req) parts.push(part);
       const body = Buffer.concat(parts);
@@ -117,9 +147,13 @@ async function trial(images, {rejectFirst, retryOne, expectError, quota} = {}) {
         }
       }
       const request = new Request("http://127.0.0.1" + req.url, {method: "POST", headers: req.headers, body});
-      const response = batch && rejectFirst && counts.batches === 1
+      let response = batch && rejectFirst && counts.batches === 1
         ? Response.json({ok: false}, {status: rejectFirst})
+        : batch && simulateBatch ? await batchFixture(req, body, frames.at(-1), env, store)
         : await handler(request, env, sync ? blobs : store);
+      if (check && simulateBatch && response.ok) {
+        response = Response.json({...await response.json(), batchVersion: 1});
+      }
       const reply = Buffer.from(await response.arrayBuffer());
       if (sync || benchmark) assert.equal(response.status, 200, reply.toString());
       res.writeHead(response.status, {"content-type": "application/json", "content-length": reply.length});
@@ -150,6 +184,21 @@ async function trial(images, {rejectFirst, retryOne, expectError, quota} = {}) {
       " db.executemany('INSERT INTO tbl_iconinfo_1ea2f4d9 VALUES (?,?,?)',[(t,'Fixture '+t,600) for t in sys.argv[2:]])",
     ].join("\n"), join(mms, "app.db"), ...images.map((_, i) => title(i))]);
     for (const [i, img] of images.entries()) {
+      if (ucp && i === 0) {
+        const fixtures = fileURLToPath(new URL("../../tests/", import.meta.url));
+        execFileSync("python3", ["-B", "-c", [
+          "import sys, json",
+          "from pathlib import Path",
+          "sys.path.insert(0, sys.argv[1])",
+          "from make_v1_fixtures import make_ucp, make_t2pd",
+          "root, uid, title = Path(sys.argv[2]), sys.argv[3], sys.argv[4]",
+          "make_t2pd(str(root/'user/home'/uid/'trophy2/nobackup/data/NPWR77777_00/TRPTITLE.DAT'))",
+          "meta = {'metadata': {'titleMetadata': {'name': 'Fixture ' + title}}}",
+          "make_ucp(str(root/'user/trophy2/nobackup/conf/NPWR77777_00/TROPHY.UCP'),",
+          "         [('tropmeta_en-US.json', json.dumps(meta).encode()), ('icon0_en-US.png', sys.stdin.buffer.read())])",
+        ].join("\n"), fixtures, root, uid, title(i)], {input: img});
+        continue;
+      }
       const dir = join(root, "user", "appmeta", title(i));
       await mkdir(dir, {recursive: true});
       await writeFile(join(dir, "icon0.png"), img);
@@ -210,6 +259,13 @@ if (benchmark) {
   assert.equal(test.counts.objects, 8);
   console.log("PASS cross-version client/server", {oldServer: legacy, ...test.counts});
 } else {
+  const icon = png(64, 64, 33);
+  const real = await trial([icon], {ucp: true});
+  assert.deepEqual(real.results[0], icon);
+  assert.equal(real.counts.singles, legacy ? 1 : 0);
+  assert.equal(real.counts.batches, legacy ? 0 : 1);
+  console.log("PASS localized trophy cover synced under its game ID with the repository server");
+  if (legacy) console.log("Testing batch behavior with a local protocol fixture");
   const opaque = png(1024, 768, 20), alpha = png(768, 1024, 30, true);
   const small = png(48, 32, 40);
   const compact = PNG.sync.write({width: 128, height: 128, data: Buffer.alloc(128 * 128 * 4, 255)});

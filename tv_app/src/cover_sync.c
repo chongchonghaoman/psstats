@@ -14,7 +14,7 @@
 #define CACHE_BYTES (8u * 1024u * 1024u)
 
 typedef struct cover {
-    char id[13], hash[65];
+    char id[13], npwr[13], hash[65];
     size_t len;
     uint8_t *data;
     struct cover *leader; /* NULL for hits, shared by missing IDs with identical content */
@@ -44,7 +44,7 @@ static void sha256_hex_bytes(const void *data, size_t len, char out_hex[65]) {
 static int read_cover(cover_t *row) {
     uint8_t *data = NULL;
     size_t len = 0;
-    int rc = collector_read_cover(row->id, &data, &len);
+    int rc = collector_read_cover(row->id, row->npwr, &data, &len);
     if (rc != 0) {
         if (rc != COVER_ABSENT) ps5stats_log("cloud_sync: cover %s tid=%s",
             rc == COVER_TOO_LARGE ? "source too large" : "read failed", row->id);
@@ -86,6 +86,12 @@ static int scan(upload_t *u, const char *profile_json, size_t profile_len) {
             continue;
         }
         strcpy(row->id, id);
+        /* Retries must follow this upload's profile even if the TV rescans. */
+        const char *platform = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(game, "platform"));
+        const char *npwr = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(game, "npwr"));
+        row->npwr[0] = '\0';
+        if (platform && !strcmp(platform, "ps5") && npwr && strlen(npwr) == 12)
+            memcpy(row->npwr, npwr, sizeof(row->npwr));
         int rc = read_cover(row);
         if (rc == COVER_ABSENT) { absent++; continue; }
         if (rc != 0) { u->failed = 1; continue; }

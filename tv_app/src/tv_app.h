@@ -7,12 +7,16 @@
 #include <stdint.h>
 #include <time.h>
 
-#define PSSTATS_TV_VERSION      "0.3.3"
+#define PSSTATS_TV_VERSION      "0.3.4"
 #define PSSTATS_TV_PORT         7788
 #define TV_MAX_LIBRARY          500
 #define PSSTATS_TILE_ID         "PSST00001"
 #define PSSTATS_TV_DATA_DIR     "/data/ps5stats"
 #define PSSTATS_TV_LOG_PATH     "/data/ps5stats/psstats.log"
+
+typedef struct tv_cover_binding {
+    char title_id[16], npwr[16];
+} tv_cover_binding_t;
 
 typedef struct tv_snapshot {
     char uid_hex[9];
@@ -25,6 +29,8 @@ typedef struct tv_snapshot {
     size_t profile_len;
     char *artwork_json;
     size_t artwork_len;
+    tv_cover_binding_t *cover_bindings;
+    size_t cover_binding_count;
     uint8_t sha256[32];
     int games_count;
     int trophy_games_count;

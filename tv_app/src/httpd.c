@@ -280,7 +280,18 @@ static void handle_client_with_buf(int cfd, tv_runtime_t *rt, int *quit, char *r
             const char *tid = path + 11;
             uint8_t *img = NULL;
             size_t ilen = 0;
-            if (collector_read_cover(tid, &img, &ilen) == 0 && img) {
+            /* Copy the binding under the snapshot lock, release it before disk I/O. */
+            char npwr[16] = {0};
+            pthread_mutex_lock(&rt->mu);
+            for (size_t i = 0; i < rt->snap.cover_binding_count; i++) {
+                const tv_cover_binding_t *ref = &rt->snap.cover_bindings[i];
+                if (strcasecmp(tid, ref->title_id) == 0) {
+                    memcpy(npwr, ref->npwr, sizeof(npwr));
+                    break;
+                }
+            }
+            pthread_mutex_unlock(&rt->mu);
+            if (collector_read_cover(tid, npwr, &img, &ilen) == 0 && img) {
                 send_response(cfd, 200, "OK", "image/png", img, ilen);
                 free(img);
             } else {

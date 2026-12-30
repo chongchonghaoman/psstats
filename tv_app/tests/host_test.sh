@@ -101,6 +101,7 @@ python3 "$TV_DIR/tests/activity_time.py" "$TMP_DIR/tv-host"
 python3 "$TV_DIR/tests/time_fields.py" "$TMP_DIR/tv-host"
 python3 "$TV_DIR/tests/play_clock.py" "$TMP_DIR/tv-host"
 python3 "$TV_DIR/tests/ps4_trophies.py" "$TMP_DIR/tv-host" "$TV_DIR/tests/fixtures/trptitle_ps4.dat"
+python3 -B "$TV_DIR/tests/ps5_trophies.py" "$TMP_DIR/tv-host"
 python3 "$TV_DIR/tests/wal_and_rescan.py" "$TMP_DIR/tv-host"
 
 ROOT_DIR="$TMP_DIR/root"
