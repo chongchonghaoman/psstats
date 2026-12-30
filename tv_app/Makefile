@@ -51,8 +51,11 @@ all: $(ELF) $(SHA)
 $(OUT_DIR) $(BUILD_DIR):
 	mkdir -p $@
 
+# Without local certificates the checked-in header is used as is.
+ifneq ($(CERT_FILES),)
 $(TRUST_H): $(CERT_FILES) ../tools/gen_trust_anchors.py
 	python3 ../tools/gen_trust_anchors.py $(CERTS_DIR) $(TRUST_H)
+endif
 
 $(ASSETS_H): src/tv_app.h tools/gen_assets.py web/index.html web/tv_extra.css web/screen_tv.js \
              ../companion/display/screen.css ../server/library.js ../server/vendor/qrcode.js \
