@@ -27,7 +27,7 @@ Run from the repository root. Host tests use synthetic fixtures and local server
 ```sh
 sh tv_app/tests/host_test.sh
 make -C tv_app all
-(cd tv_app && sha256sum -c ../out/psstats-v0.3.3.elf.sha256)
+(cd tv_app && sha256sum -c ../out/psstats-v0.3.4.elf.sha256)
 ```
 
 To run the cover round trip, keep the host executable from the first step by running that step with `TV_HOST_OUTPUT` set.
@@ -39,4 +39,6 @@ TV_HOST_OUTPUT="$PWD/tv_app/build/tv-host" sh tv_app/tests/host_test.sh
 node tv_app/tests/cover_roundtrip.mjs "$PWD/tv_app/build/tv-host"
 ```
 
-The ELF stored in `server/downloads/` and the GitHub `v0.3.3` Release are the same build; building from `tv_app/` outputs to `out/psstats-v0.3.3.elf`.
+The cover test uploads a localized icon to a local instance of the repository handlers using an in-memory store. If the server supports single uploads only, the batch and retry tests use a local protocol fixture. Use `--compat` to test single uploads separately.
+
+The website, `server/downloads/` and the GitHub `v0.3.4` release share one ELF. Building from `tv_app/` writes `out/psstats-v0.3.4.elf`.

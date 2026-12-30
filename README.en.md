@@ -21,7 +21,7 @@
 
 <p>
   <a href="https://ps.metrolabs.mobi"><img src="https://img.shields.io/badge/PWA-ps.metrolabs.mobi-0A84FF?style=flat-square" alt="Live PWA"></a>
-  <a href="https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.3"><img src="https://img.shields.io/badge/PS5_ELF-v0.3.3-1C2430?style=flat-square" alt="PS5 ELF v0.3.3"></a>
+  <a href="https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.4"><img src="https://img.shields.io/badge/PS5_ELF-v0.3.4-1C2430?style=flat-square" alt="PS5 ELF v0.3.4"></a>
   <img src="https://img.shields.io/badge/Themes-Light_%C2%B7_Dark_%C2%B7_PS_App-334155?style=flat-square" alt="3 Themes">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License"></a>
 </p>
@@ -38,17 +38,17 @@
 
 ---
 
-## v0.3.3
+## v0.3.4
 
-[Download PS5 ELF (v0.3.3)](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.3/psstats-connect.elf) · [Release & Checksums](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.3) · [Repo copy](./server/downloads/psstats-connect.elf)
+[Download PS5 ELF (v0.3.4)](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.4/psstats-connect.elf) · [Release & Checksums](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.4) · [Repo copy](./server/downloads/psstats-connect.elf)
 
-Both the website and GitHub Releases serve the exact same **`v0.3.3`** build of `psstats-connect.elf`. When upgrading, stop the old client and keep the original PS5 user and paired PSStats account: **replace only the ELF and keep everything under `/data/ps5stats/` so you stay paired.**
+Stop the old client, **replace only `psstats-connect.elf` and keep the entire `/data/ps5stats/` directory**. Use the same local PS5 user and PSStats account to keep your pairing and playtime records.
 
-- **Thread stack & daemon stability**: Increases `http_tid` and `sync_tid` stacks to `1 MiB`, and moves BearSSL TLS contexts, HTTP request buffers, and PS4 `trophy.img` unsealing buffers off the stack (`5,352 B` max app/payload frame on PS5), preventing background exits during gameplay or idle checks.
-- **Live SQLite WAL reads & newer firmware compatibility**: Fixes a build flag that disabled WAL mode and caused `file is not a database` errors; adds `tv_sqlite_open_ro` to read active `-wal` / `-journal` files before falling back to `immutable=1`, plus unpadded `tbl_iconinfo_%lu` lookup and date fallback fixes.
-- **Rescan retries & diagnostics**: Retries rescans cleanly when a newly launched game is not yet in the allowlist (without counting unverified titles) and reports `app_db` / `log_db` open modes on `/health`.
+- **PS5 trophies.** PSStats reads both known `TROPHY.UCP` header layouts and nested localized game titles. When a binding is missing, it links a game and a trophy set only if the name is unique on both sides. Ambiguous editions stay separate.
+- **Cover art.** The game’s own icon takes priority. When it is missing, PSStats checks the trophy archive for a default or localized icon. After a rescan, the TV and the next upload use the updated binding.
+- **Build compatibility.** The updated SDK includes changes for firmware 14.23, 14.40 and 14.42. Individual firmware versions still need testing on real consoles.
 
-Host WAL/rescan simulations and all 132 server unit tests passed; feedback on real hardware across firmwares is welcome via GitHub Issues or the feedback group. See the [sync documentation](./server/README.md#player-sync-and-portable-profiles) and [privacy notice](https://ps.metrolabs.mobi/privacy.html).
+Thanks to [@AvelDev](https://github.com/AvelDev) for the [toolchain update in #2](https://github.com/chongchonghaoman/psstats/pull/2) and [@yanqifa](https://github.com/yanqifa) for the [trophy and cover fixes in #3](https://github.com/chongchonghaoman/psstats/pull/3). See the [sync guide](./server/README.md#player-sync-and-portable-profiles) and [privacy notice](https://ps.metrolabs.mobi/privacy.html).
 
 ## Walkthrough
 
@@ -85,7 +85,7 @@ From TV QR pairing and phone confirmation to outer-card trophy rows and live the
 ### 1. Three Ways to Connect
 
 1. **TV QR / Code Pairing (Recommended)**
-   - Launch `psstats-connect.elf` on your PS5. The website, `server/downloads/`, and the GitHub Release above all serve the same `v0.3.3` binary.
+   - Launch `psstats-connect.elf` on your PS5. The website, `server/downloads/`, and the GitHub Release above all serve the same `v0.3.4` binary.
    - Your TV displays a QR code and an 8-character pairing code (`10`-minute TTL) pointing to `https://ps.metrolabs.mobi/#/connect/<CODE>`.
    - Scan with your phone or enter the code under **Connect & Import**, confirm binding, and the console immediately pushes your game list, trophies, and missing covers.
 
@@ -186,11 +186,11 @@ The build uses the [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk) (`P
 # Run host unit tests
 make -C tv_app host-test
 
-# Cross-compile PS5 ELF (writes out/psstats-v0.3.3.elf + .sha256)
+# Cross-compile PS5 ELF (writes out/psstats-v0.3.4.elf + .sha256)
 make -C tv_app
 
 # Verify built ELF output
-(cd tv_app && sha256sum -c ../out/psstats-v0.3.3.elf.sha256)
+(cd tv_app && sha256sum -c ../out/psstats-v0.3.4.elf.sha256)
 ```
 
 </details>

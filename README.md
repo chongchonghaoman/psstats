@@ -21,7 +21,7 @@
 
 <p>
   <a href="https://ps.metrolabs.mobi"><img src="https://img.shields.io/badge/PWA-ps.metrolabs.mobi-0A84FF?style=flat-square" alt="Live PWA"></a>
-  <a href="https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.3"><img src="https://img.shields.io/badge/PS5_ELF-v0.3.3-1C2430?style=flat-square" alt="PS5 ELF v0.3.3"></a>
+  <a href="https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.4"><img src="https://img.shields.io/badge/PS5_ELF-v0.3.4-1C2430?style=flat-square" alt="PS5 ELF v0.3.4"></a>
   <img src="https://img.shields.io/badge/Themes-Light_%C2%B7_Dark_%C2%B7_PS_App-334155?style=flat-square" alt="3 Themes">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License"></a>
 </p>
@@ -38,17 +38,17 @@
 
 ---
 
-## v0.3.3
+## v0.3.4
 
-[下载 PS5 ELF (v0.3.3)](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.3/psstats-connect.elf) · [发布包与校验文件](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.3) · [仓库同步文件](./server/downloads/psstats-connect.elf)
+[下载 PS5 ELF (v0.3.4)](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.4/psstats-connect.elf) · [发布包与校验文件](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.4) · [仓库同步文件](./server/downloads/psstats-connect.elf)
 
-官网与 GitHub Releases 现统一提供 **`v0.3.3`** 同源构建的 `psstats-connect.elf`。升级时请先停止旧版，沿用原来的 PS5 本机用户与 PSStats 注册账号：**只替换 ELF，保留整个 `/data/ps5stats/` 目录，无需解绑。**
+升级时先停止旧版，**只替换 `psstats-connect.elf`，保留整个 `/data/ps5stats/` 目录**。使用原 PS5 本机用户与 PSStats 账号即可沿用配对和计时记录。
 
-- **后台稳定性修复**：将 `http_tid` / `sync_tid` 线程栈提升至 `1 MiB`，并将 BearSSL TLS 上下文、HTTP 请求缓冲及 PS4 `trophy.img` 解封临时缓冲移至堆分配（PS5 目标最大单帧栈压至 `5,352 B`），缓解切游戏或静置时进程意外退出的问题。
-- **SQLite WAL 实时读取与高版本兼容**：修复构建选项意外禁用 WAL 导致报错的问题；新增 `tv_sqlite_open_ro`，检测到活跃 `-wal` / `-journal` 时优先只读抓取未落盘数据（兼容 13.60 等高版本固件），不可用时回退 `immutable=1`；同步兼容无前导零 `tbl_iconinfo_%lu` 表名与日期字段失效回退。
-- **重扫与诊断可观测性**：运行中启动尚未入库的游戏时自动间隔重扫（未验证前不计入时长）；`/health` 与日志新增 `app_db`、`log_db` 打开模式用于排查。
+- **奖杯识别**支持两种 `TROPHY.UCP` 文件头，也能读取内嵌的本地化游戏名。缺少明确绑定时，只有游戏和奖杯组的名称一一对应才会自动关联。同名版本会单独保留。
+- **封面补全**优先使用游戏自带封面。缺失时读取奖杯包中的默认或本地化封面。重新扫描后，电视端和下一次同步会使用新的绑定关系。
+- **构建兼容性**更新了 SDK，加入针对 14.23、14.40 和 14.42 的适配。各版本仍需 PS5 真机验证。
 
-已通过本地主机模拟、WAL/重扫测试及 132 项服务端单元测试，真机各固件表现欢迎进群或提 Issue 反馈。详情见[同步接口说明](./server/README.md#player-sync-and-portable-profiles)与[隐私说明](https://ps.metrolabs.mobi/privacy.html)。
+感谢 [@AvelDev](https://github.com/AvelDev) 的 [工具链更新 #2](https://github.com/chongchonghaoman/psstats/pull/2) 和 [@yanqifa](https://github.com/yanqifa) 的 [奖杯与封面修复 #3](https://github.com/chongchonghaoman/psstats/pull/3)。详见[同步说明](./server/README.md#player-sync-and-portable-profiles)与[隐私说明](https://ps.metrolabs.mobi/privacy.html)。
 
 ## 操作流程演示
 
@@ -85,7 +85,7 @@
 ### 1. 三种连接方式
 
 1. **PS5 电视端扫码配对（推荐）**
-   - 在 PS5 上运行 `psstats-connect.elf`。官网「连接与导入」、仓库 `server/downloads/` 与上方的 GitHub Release 均提供同一份 `v0.3.3` 安装包。
+   - 在 PS5 上运行 `psstats-connect.elf`。官网「连接与导入」、仓库 `server/downloads/` 与上方的 GitHub Release 均提供同一份 `v0.3.4` 安装包。
    - 电视屏幕展示 `https://ps.metrolabs.mobi/#/connect/<CODE>` 二维码与 8 位短码（有效期 `10` 分钟）。
    - 手机登录后扫码或输入短码并点击「确认连接这台 PS5」，主机随即将游戏时长、奖杯记录与缺失封面同步至你的账号。
 
@@ -187,11 +187,11 @@ node tools/build_public.mjs
 # 运行主机端单元测试
 make -C tv_app host-test
 
-# 交叉编译 PS5 ELF（输出 out/psstats-v0.3.3.elf 与 .sha256）
+# 交叉编译 PS5 ELF（输出 out/psstats-v0.3.4.elf 与 .sha256）
 make -C tv_app
 
 # 构建完成后校验产物
-(cd tv_app && sha256sum -c ../out/psstats-v0.3.3.elf.sha256)
+(cd tv_app && sha256sum -c ../out/psstats-v0.3.4.elf.sha256)
 ```
 
 </details>

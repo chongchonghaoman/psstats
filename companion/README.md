@@ -13,7 +13,7 @@ The initial sync transfers the current player's visible games, playtime and link
 The build uses the Prospero compiler and the host-side native application linker from Rufidj/ps5link-sdk. Set `PS5_APP_SDK` to the native linker's source tree. From this directory in WSL run the following.
 
 ```sh
-. ~/ps5stats-env.sh
+. ~/.local/share/psstats/env.sh
 make OUT=../out/psstats-companion.elf
 make host-test
 ```
