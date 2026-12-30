@@ -8,7 +8,7 @@
 
 ## Build inputs
 
-Use Linux or WSL with a C compiler, Python 3, Make and the [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk). RC8 was built with SDK v0.50. Set `PS5_PAYLOAD_SDK` to the SDK directory. Extract the following dependencies under the repository root, removing any versioned parent directory.
+Use Linux or WSL with a C compiler, Python 3, Make and the [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk). `v0.3.3` was built with SDK v0.50. Set `PS5_PAYLOAD_SDK` to the SDK directory. Extract the following dependencies under the repository root, removing any versioned parent directory.
 
 | Dependency | Required files in this checkout |
 | --- | --- |
@@ -25,7 +25,7 @@ Run from the repository root. Host tests use synthetic fixtures and local server
 ```sh
 sh tv_app/tests/host_test.sh
 make -C tv_app all
-(cd tv_app && sha256sum -c ../out/psstats-v0.3.1-rc8.elf.sha256)
+(cd tv_app && sha256sum -c ../out/psstats-v0.3.3.elf.sha256)
 ```
 
 To run the cover round trip, keep the host executable from the first step by running that step with `TV_HOST_OUTPUT` set.
@@ -37,4 +37,4 @@ TV_HOST_OUTPUT="$PWD/tv_app/build/tv-host" sh tv_app/tests/host_test.sh
 node tv_app/tests/cover_roundtrip.mjs "$PWD/tv_app/build/tv-host"
 ```
 
-The ELF stored in `server/downloads/` is the stable website download. Building RC8 writes a separate file to `out/`.
+The ELF stored in `server/downloads/` and the GitHub `v0.3.3` Release are the same build; building from `tv_app/` outputs to `out/psstats-v0.3.3.elf`.

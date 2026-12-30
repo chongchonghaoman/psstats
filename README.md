@@ -21,7 +21,7 @@
 
 <p>
   <a href="https://ps.metrolabs.mobi"><img src="https://img.shields.io/badge/PWA-ps.metrolabs.mobi-0A84FF?style=flat-square" alt="Live PWA"></a>
-  <a href="https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.1-rc8"><img src="https://img.shields.io/badge/PS5_ELF-v0.3.1--rc8-1C2430?style=flat-square" alt="PS5 ELF v0.3.1-rc8 测试版"></a>
+  <a href="https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.3"><img src="https://img.shields.io/badge/PS5_ELF-v0.3.3-1C2430?style=flat-square" alt="PS5 ELF v0.3.3"></a>
   <img src="https://img.shields.io/badge/Themes-Light_%C2%B7_Dark_%C2%B7_PS_App-334155?style=flat-square" alt="3 Themes">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License"></a>
 </p>
@@ -38,17 +38,17 @@
 
 ---
 
-## v0.3.1-rc8 测试版
+## v0.3.3
 
-[下载 RC8 ELF](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.1-rc8/psstats-connect.elf) · [测试包与校验文件](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.1-rc8) · [稳定版 v0.3.0](./server/downloads/psstats-connect.elf)
+[下载 PS5 ELF (v0.3.3)](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.3/psstats-connect.elf) · [发布包与校验文件](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.3) · [仓库同步文件](./server/downloads/psstats-connect.elf)
 
-RC8 按每款游戏的实际记录判断是否需要前台计时。系统时长缺失或长时间不更新时，插件会结合活动日志与前台时间估算。关闭游戏后会自动检查同步，刷新手机游戏详情即可查看总时长。
+官网与 GitHub Releases 现统一提供 **`v0.3.3`** 同源构建的 `psstats-connect.elf`。升级时请先停止旧版，沿用原来的 PS5 本机用户与 PSStats 注册账号：**只替换 ELF，保留整个 `/data/ps5stats/` 目录，无需解绑。**
 
-从 RC5、RC6 或 RC7 升级时，请先停掉旧版，沿用原来的 PS5 本机用户与 PSStats 注册账号。**只替换 ELF，保留整个 `/data/ps5stats/` 目录，无需解绑。** 旧版文件只有本机用户标识，第一次升级时绑定的账号会接收这些记录。
+- **后台稳定性修复**：将 `http_tid` / `sync_tid` 线程栈提升至 `1 MiB`，并将 BearSSL TLS 上下文、HTTP 请求缓冲及 PS4 `trophy.img` 解封临时缓冲移至堆分配（PS5 目标最大单帧栈压至 `5,352 B`），缓解切游戏或静置时进程意外退出的问题。
+- **SQLite WAL 实时读取与高版本兼容**：修复构建选项意外禁用 WAL 导致报错的问题；新增 `tv_sqlite_open_ro`，检测到活跃 `-wal` / `-journal` 时优先只读抓取未落盘数据（兼容 13.60 等高版本固件），不可用时回退 `immutable=1`；同步兼容无前导零 `tbl_iconinfo_%lu` 表名与日期字段失效回退。
+- **重扫与诊断可观测性**：运行中启动尚未入库的游戏时自动间隔重扫（未验证前不计入时长）；`/health` 与日志新增 `app_db`、`log_db` 打开模式用于排查。
 
-例如，云端有 10 小时，RC6 漏记了 2 小时，RC7 又同步了 1 小时，补齐后应为 13 小时。能确认缺失的部分会自动补回。无法判断是否重叠时，在电视端选择「核对旧时长」，只补未计入的部分。拿不准可以先返回。已丢失的记录和缺少依据的每日明细无法还原。
-
-已通过隔离环境的升级和同步测试，仍需不同固件的真机验证。自建服务请先更新服务端，再加载 RC8。详情见[同步接口说明](./server/README.md#player-sync-and-portable-profiles)与[隐私说明](https://ps.metrolabs.mobi/privacy.html)。
+已通过本地主机模拟、WAL/重扫测试及 132 项服务端单元测试，真机各固件表现欢迎进群或提 Issue 反馈。详情见[同步接口说明](./server/README.md#player-sync-and-portable-profiles)与[隐私说明](https://ps.metrolabs.mobi/privacy.html)。
 
 ## 操作流程演示
 
@@ -85,7 +85,7 @@ RC8 按每款游戏的实际记录判断是否需要前台计时。系统时长�
 ### 1. 三种连接方式
 
 1. **PS5 电视端扫码配对（推荐）**
-   - 在 PS5 上运行 `psstats-connect.elf`。网页「连接与导入」和仓库 `server/downloads/` 提供稳定版，测试版从上方的 GitHub 预发布页面下载。
+   - 在 PS5 上运行 `psstats-connect.elf`。官网「连接与导入」、仓库 `server/downloads/` 与上方的 GitHub Release 均提供同一份 `v0.3.3` 安装包。
    - 电视屏幕展示 `https://ps.metrolabs.mobi/#/connect/<CODE>` 二维码与 8 位短码（有效期 `10` 分钟）。
    - 手机登录后扫码或输入短码并点击「确认连接这台 PS5」，主机随即将游戏时长、奖杯记录与缺失封面同步至你的账号。
 
@@ -187,11 +187,11 @@ node tools/build_public.mjs
 # 运行主机端单元测试
 make -C tv_app host-test
 
-# 交叉编译 PS5 ELF（输出 out/psstats-v0.3.1-rc8.elf 与 .sha256）
+# 交叉编译 PS5 ELF（输出 out/psstats-v0.3.3.elf 与 .sha256）
 make -C tv_app
 
 # 构建完成后校验产物
-(cd tv_app && sha256sum -c ../out/psstats-v0.3.1-rc8.elf.sha256)
+(cd tv_app && sha256sum -c ../out/psstats-v0.3.3.elf.sha256)
 ```
 
 </details>

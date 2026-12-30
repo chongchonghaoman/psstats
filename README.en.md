@@ -21,7 +21,7 @@
 
 <p>
   <a href="https://ps.metrolabs.mobi"><img src="https://img.shields.io/badge/PWA-ps.metrolabs.mobi-0A84FF?style=flat-square" alt="Live PWA"></a>
-  <a href="https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.1-rc8"><img src="https://img.shields.io/badge/PS5_ELF-v0.3.1--rc8-1C2430?style=flat-square" alt="PS5 ELF v0.3.1-rc8 prerelease"></a>
+  <a href="https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.3"><img src="https://img.shields.io/badge/PS5_ELF-v0.3.3-1C2430?style=flat-square" alt="PS5 ELF v0.3.3"></a>
   <img src="https://img.shields.io/badge/Themes-Light_%C2%B7_Dark_%C2%B7_PS_App-334155?style=flat-square" alt="3 Themes">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License"></a>
 </p>
@@ -38,17 +38,17 @@
 
 ---
 
-## v0.3.1-rc8 prerelease
+## v0.3.3
 
-[Download the RC8 ELF](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.1-rc8/psstats-connect.elf) · [Test package and checksums](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.1-rc8) · [Stable v0.3.0](./server/downloads/psstats-connect.elf)
+[Download PS5 ELF (v0.3.3)](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.3/psstats-connect.elf) · [Release & Checksums](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.3) · [Repo copy](./server/downloads/psstats-connect.elf)
 
-RC8 checks the system counter for each game. If the counter is missing or stalls, the client can estimate playtime from activity logs and foreground sessions. Closing a game triggers a sync check. Refresh the game on your phone to see the updated total.
+Both the website and GitHub Releases serve the exact same **`v0.3.3`** build of `psstats-connect.elf`. When upgrading, stop the old client and keep the original PS5 user and paired PSStats account: **replace only the ELF and keep everything under `/data/ps5stats/` so you stay paired.**
 
-When upgrading from RC5, RC6 or RC7, stop the old client and keep the original PS5 user and paired PSStats account. **Replace only the ELF. Keep everything under `/data/ps5stats/` and stay paired.** Older files identify only the console user. The first account linked during the upgrade receives those records.
+- **Thread stack & daemon stability**: Increases `http_tid` and `sync_tid` stacks to `1 MiB`, and moves BearSSL TLS contexts, HTTP request buffers, and PS4 `trophy.img` unsealing buffers off the stack (`5,352 B` max app/payload frame on PS5), preventing background exits during gameplay or idle checks.
+- **Live SQLite WAL reads & newer firmware compatibility**: Fixes a build flag that disabled WAL mode and caused `file is not a database` errors; adds `tv_sqlite_open_ro` to read active `-wal` / `-journal` files before falling back to `immutable=1`, plus unpadded `tbl_iconinfo_%lu` lookup and date fallback fixes.
+- **Rescan retries & diagnostics**: Retries rescans cleanly when a newly launched game is not yet in the allowlist (without counting unverified titles) and reports `app_db` / `log_db` open modes on `/health`.
 
-For example, 10 hours in the cloud plus 2 missed hours on RC6 and 1 hour already synced on RC7 should give 13 hours after recovery. RC8 restores verified gaps automatically. If the records may overlap, open **Review playtime** on the TV and add only the missing part. You can go back and decide later. Deleted records and missing daily breakdowns cannot be reconstructed.
-
-Migration and sync passed isolated tests. Hardware testing across firmware versions is still needed. For self-hosted installations, update the server before loading RC8. See the [sync documentation](./server/README.md#player-sync-and-portable-profiles) and [privacy notice](https://ps.metrolabs.mobi/privacy.html).
+Host WAL/rescan simulations and all 132 server unit tests passed; feedback on real hardware across firmwares is welcome via GitHub Issues or the feedback group. See the [sync documentation](./server/README.md#player-sync-and-portable-profiles) and [privacy notice](https://ps.metrolabs.mobi/privacy.html).
 
 ## Walkthrough
 
@@ -85,7 +85,7 @@ From TV QR pairing and phone confirmation to outer-card trophy rows and live the
 ### 1. Three Ways to Connect
 
 1. **TV QR / Code Pairing (Recommended)**
-   - Launch `psstats-connect.elf` on your PS5. The web app and `server/downloads/` provide the stable client. The GitHub prerelease above provides RC8.
+   - Launch `psstats-connect.elf` on your PS5. The website, `server/downloads/`, and the GitHub Release above all serve the same `v0.3.3` binary.
    - Your TV displays a QR code and an 8-character pairing code (`10`-minute TTL) pointing to `https://ps.metrolabs.mobi/#/connect/<CODE>`.
    - Scan with your phone or enter the code under **Connect & Import**, confirm binding, and the console immediately pushes your game list, trophies, and missing covers.
 
@@ -186,11 +186,11 @@ The build uses the [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk) (`P
 # Run host unit tests
 make -C tv_app host-test
 
-# Cross-compile PS5 ELF (writes out/psstats-v0.3.1-rc8.elf + .sha256)
+# Cross-compile PS5 ELF (writes out/psstats-v0.3.3.elf + .sha256)
 make -C tv_app
 
 # Verify built ELF output
-(cd tv_app && sha256sum -c ../out/psstats-v0.3.1-rc8.elf.sha256)
+(cd tv_app && sha256sum -c ../out/psstats-v0.3.3.elf.sha256)
 ```
 
 </details>
