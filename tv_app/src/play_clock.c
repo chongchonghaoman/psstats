@@ -1,4 +1,5 @@
 #include "play_clock.h"
+#include "title_index.h"
 #include "collector.h"
 #include "common.h"
 #include "bearssl_hash.h"
@@ -70,6 +71,24 @@ typedef struct {
     char id[16];
     int64_t baseline_ms, native_ms;
 } eligible_t;
+
+/* Append-only within a selected ledger. Rebuild the allowlist in scan order.
+   All accesses are under mu. Neither index is part of a saved snapshot. */
+static uint16_t record_index[4096], allowed_index[1024];
+static unsigned indexed_rows;
+/* One-based links in journal order, rebuilt only after a structural edit.
+   Extending the current interval never changes a link. */
+static uint16_t first_span[MAX_RECORDS], next_span[MAX_SPANS];
+static int spans_indexed;
+_Static_assert(MAX_RECORDS < 4096 && TV_MAX_LIBRARY < 1024,"title index capacity");
+static const char *record_id(const void *p,size_t i) { return ((const record_t *)p)[i].id; }
+static const char *eligible_id(const void *p,size_t i) { return ((const eligible_t *)p)[i].id; }
+
+static void reset_record_index(void) {
+    spans_indexed=0;
+    if (indexed_rows) memset(record_index,0,sizeof(record_index));
+    indexed_rows=0;
+}
 
 typedef struct {
     uint32_t uid;
@@ -469,6 +488,7 @@ int play_clock_account(uint32_t uid,const char *token,int established) {
     clock_state.checked_app=0;
     clock_state.rescan_ms=clock_state.last_auto_ms=0;
     memset(&clock_state.ledger,0,sizeof(clock_state.ledger));
+    reset_record_index();
     pthread_mutex_unlock(&mu);
     return 0;
 }
@@ -508,6 +528,7 @@ static int select_player(uint32_t uid) {
     clock_state.span_count=clock_state.span_active=0;
     clear_pending();
     memset(l,0,sizeof(*l));
+    reset_record_index();
     char path[112], *data = NULL;
     size_t n = 0, header = offsetof(ledger_t,rows);
     int error = 0;
@@ -606,8 +627,14 @@ static int select_player(uint32_t uid) {
 
 static record_t *lookup(const char *title) {
     ledger_t *l = &clock_state.ledger;
-    for (unsigned i=0; i<l->count; i++) if (!strcmp(l->rows[i].id,title)) return &l->rows[i];
-    return NULL;
+    if (l->count<=1) return l->count && !strcmp(title,l->rows[0].id) ? l->rows : NULL;
+    while (indexed_rows<l->count) {
+        unsigned row=indexed_rows++;
+        uint16_t *slot=title_slot(record_index,4096,l->rows,record_id,l->rows[row].id,0);
+        if (!*slot) *slot=(uint16_t)(row+1);
+    }
+    uint16_t v=*title_slot(record_index,4096,l->rows,record_id,title,0);
+    return v ? &l->rows[v-1] : NULL;
 }
 
 static int64_t larger(int64_t a, int64_t b) { return a > b ? a : b; }
@@ -713,6 +740,16 @@ static void reconcile_record(record_t *r, activity_title_t *t, int64_t native, i
     t->clock_sessions = r->sessions ? r->sessions : !!r->floor_ms;
 }
 
+static void index_spans(void) {
+    memset(first_span,0,sizeof(first_span));
+    for (size_t i=clock_state.span_count; i-- > 0;) {
+        uint32_t owner=clock_state.spans[i].row;
+        next_span[i]=first_span[owner];
+        first_span[owner]=(uint16_t)(i+1);
+    }
+    spans_indexed=1;
+}
+
 /* session 0 is a verified system-log entry. Keep at most half the journal
    for these so a large historical import cannot evict recent observations.
    Store only the interval and seconds, never raw log identifiers. */
@@ -725,18 +762,33 @@ static int remember_log(record_t *r,const activity_history_t *h) {
             s->duration_sec<=0 || s->duration_sec>86400) continue;
         int64_t duration=(int64_t)s->duration_sec*1000;
         size_t n=clock_state.span_count, oldest=0, logged=0;
-        int found=0;
-        for (size_t k=0;k<n;k++) {
-            span_t *a=&clock_state.spans[k];
-            if (a->session) continue;
-            if (!logged++ || a->end_ms<clock_state.spans[oldest].end_ms) oldest=k;
-            if (a->row==row && a->start_ms==s->start_ms && a->end_ms==s->end_ms) {
-                if (duration>a->measured_ms) { a->measured_ms=duration; changed=1; }
-                found=1;
-                break;
+        /* On a repeat scan only visit this title. In a batch of insertions,
+           avoid rebuilding the index after every move. */
+        span_t *found=NULL;
+        if (spans_indexed) {
+            for (uint16_t link=first_span[row];link;link=next_span[link-1]) {
+                span_t *a=&clock_state.spans[link-1];
+                if (!a->session && a->start_ms==s->start_ms && a->end_ms==s->end_ms) {
+                    found=a;
+                    break;
+                }
             }
         }
-        if (found) continue;
+        if (!found) {
+            for (size_t k=0;k<n;k++) {
+                span_t *a=&clock_state.spans[k];
+                if (a->session) continue;
+                if (!logged++ || a->end_ms<clock_state.spans[oldest].end_ms) oldest=k;
+                if (a->row==row && a->start_ms==s->start_ms && a->end_ms==s->end_ms) {
+                    found=a;
+                    break;
+                }
+            }
+        }
+        if (found) {
+            if (duration>found->measured_ms) { found->measured_ms=duration; changed=1; }
+            continue;
+        }
         span_t value={row,0,s->start_ms,s->end_ms,duration};
         if (logged>=MAX_SPANS/2 || n==MAX_SPANS) {
             if (!logged || s->end_ms<=clock_state.spans[oldest].end_ms) break;
@@ -746,6 +798,7 @@ static int remember_log(record_t *r,const activity_history_t *h) {
             clock_state.spans[0]=value;
             clock_state.span_count=n+1;
         }
+        spans_indexed=0;
         changed=1;
     }
     return changed;
@@ -758,11 +811,18 @@ void play_clock_reconcile_all(uint32_t uid, activity_title_t *titles, int count,
         /* This full scan satisfies any pending focus-triggered refresh. */
         clock_state.rescan_ms = 0;
         clock_state.count = count;
+        if (count>1) memset(allowed_index,0,sizeof(allowed_index));
+        if (history && clock_state.span_count && !spans_indexed) index_spans();
+        unsigned char publish[(MAX_RECORDS+7)/8]={0};
         int important=0;
         for (int i=0; i<count; i++) {
             activity_title_t *t = &titles[i];
             eligible_t *a = &clock_state.allow[i];
             strcpy(a->id,t->title_id);
+            if (count>1) {
+                uint16_t *slot=title_slot(allowed_index,1024,clock_state.allow,eligible_id,a->id,0);
+                if (!*slot) *slot=(uint16_t)(i+1);
+            }
             int64_t log_ms = t->seconds > 0 && t->seconds <= MAX_MS/1000 ? t->seconds*1000 : 0;
             a->native_ms = t->native_seconds > 0 && t->native_seconds <= MAX_MS/1000 ? t->native_seconds*1000 : 0;
             a->baseline_ms = a->native_ms ? a->native_ms : log_ms;
@@ -786,11 +846,8 @@ void play_clock_reconcile_all(uint32_t uid, activity_title_t *titles, int count,
             }
             if (t->use_clock && t->clock_seconds>0) {
                 r->reserved=1;
-                for (size_t j=0;j<clock_state.span_count;j++) {
-                    span_t *s=&clock_state.spans[j];
-                    if (s->session && s->row==(uint32_t)(r-clock_state.ledger.rows))
-                        s->session|=ESTIMATED_SPAN;
-                }
+                unsigned row=(unsigned)(r-clock_state.ledger.rows);
+                publish[row/8]|=(unsigned char)(1u<<(row%8));
             } else if (old.mode==ESTIMATED && r->mode==NATIVE && clock_state.span_active &&
                        clock_state.span_count && clock_state.spans[clock_state.span_count-1].row==
                        (uint32_t)(r-clock_state.ledger.rows)) {
@@ -803,6 +860,12 @@ void play_clock_reconcile_all(uint32_t uid, activity_title_t *titles, int count,
                 (log_ms && old.timer_ms<r->timer_ms && r->mode==ESTIMATED))
                 important=1;
             if (memcmp(&old,r,sizeof(old))) clock_state.dirty = 1;
+        }
+        /* Log insertions can move spans, but never change their row IDs. */
+        for (size_t j=0;j<clock_state.span_count;j++) {
+            span_t *s=&clock_state.spans[j];
+            if (s->session && (publish[s->row/8] & (1u<<(s->row%8))))
+                s->session|=ESTIMATED_SPAN;
         }
         /* Scanning a live counter should not defeat the periodic cadence.
            Preserve new history, first publication and mode transitions. */
@@ -994,6 +1057,7 @@ static void track_interval(record_t *r, int64_t delta, int64_t wall) {
         --n;
     }
     clock_state.spans[n]=(span_t){idx,(uint32_t)r->sessions,end-delta,end,delta};
+    spans_indexed=0;
     clock_state.span_count=n+1;
     clock_state.span_active=1;
 }
@@ -1005,7 +1069,9 @@ size_t play_clock_history(uint32_t uid,const activity_title_t *title,activity_se
     const record_t *r=uid && uid==clock_state.ledger.uid ? lookup(title->title_id) : NULL;
     if (r) {
         uint32_t row=(uint32_t)(r-clock_state.ledger.rows);
-        for (size_t i=0;i<clock_state.span_count && n<cap;i++) {
+        if (!spans_indexed) index_spans();
+        for (uint16_t link=first_span[row]; link && n<cap; link=next_span[link-1]) {
+            size_t i=link-1u;
             const span_t *s=&clock_state.spans[i];
             if (s->row!=row || s->measured_ms<1000) continue;
             if (s->session && !(s->session&ESTIMATED_SPAN)) continue;
@@ -1044,10 +1110,10 @@ static unsigned process_sample(sample_t s, int64_t now) {
     const sample_t prev = clock_state.last;
     ledger_t *l = &clock_state.ledger;
     eligible_t *game = NULL;
-    if (s.uid && s.uid == l->uid) {
-        for (int i=0; i<clock_state.count; i++) {
-            if (!strcmp(clock_state.allow[i].id,s.id)) { game = &clock_state.allow[i]; break; }
-        }
+    if (s.uid && s.uid == l->uid && clock_state.count) {
+        uint16_t v=clock_state.count==1 ? !strcmp(clock_state.allow[0].id,s.id) :
+            *title_slot(allowed_index,1024,clock_state.allow,eligible_id,s.id,0);
+        if (v) game=&clock_state.allow[v-1];
     }
     /* If the user switches while the same game is still running, do not
        assign an existing running instance to the newly selected account. */

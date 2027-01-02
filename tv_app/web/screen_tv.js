@@ -285,7 +285,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
 
   function updateStateLabel() {
     const labels = isZh()
-      ? { disabled: "已关闭", waiting: "等待检查", checking: "正在检查", current: "已是最新", available: "有新版本", downloading: "正在下载", ready: "下次启动生效", offline: "更新源暂不可用", invalid: "更新信息无效", unsupported: "无法核实内置安装，请检查 ELF 和配套清单", storage: "写入失败", incompatible: "不兼容", paused: "已暂停" }
+      ? { disabled: "已关闭", waiting: "等待检查", checking: "正在检查", current: "已是最新", available: "有新版本", downloading: "正在下载", ready: "下次启动生效", offline: "更新源暂不可用", invalid: "更新信息无效", unsupported: "无法核实内置安装，请检查 ELF 文件和安装位置", storage: "写入失败", incompatible: "不兼容", paused: "已暂停" }
       : { disabled: "Off", waiting: "Waiting", checking: "Checking", current: "Up to date", available: "Update available", downloading: "Downloading", ready: "Ready for next launch", offline: "Update source unavailable", invalid: "Invalid update", unsupported: "Unsupported", storage: "Could not save", incompatible: "Incompatible", paused: "Paused" };
     return labels[updateInfo.state] || updateInfo.state;
   }
@@ -717,8 +717,8 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     if (updateAutoConfirm) {
       updateActions.textContent = "";
       update.append(node("p", "update-confirm", isZh()
-        ? "允许替换内置硬盘上已验证的 psstats-connect.elf 和配套清单吗？"
-        : "Allow replacement of the verified psstats-connect.elf and its manifest on internal storage?"));
+        ? "允许自动更新内置硬盘上已验证的 psstats-connect.elf 吗？"
+        : "Allow automatic updates to the verified psstats-connect.elf on internal storage?"));
       updateActions.insertBefore(button("update-auto-cancel", isZh() ? "取消" : "Cancel", () => { updateAutoConfirm = false; render("update-auto"); }, "utility"), updateActions.firstChild);
       const confirm = button("update-auto-confirm", isZh() ? "确认开启" : "Enable", () => setUpdateMode("auto", true), "primary");
       updateActions.append(confirm);

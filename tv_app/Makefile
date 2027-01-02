@@ -75,6 +75,7 @@ $(BUILD_DIR)/cover_sync.o $(BUILD_DIR)/collector.o: src/cover_image.h src/collec
 $(BUILD_DIR)/trophy_ps4.o $(BUILD_DIR)/collector.o: src/trophy_ps4.h
 $(BUILD_DIR)/collector.o $(BUILD_DIR)/trophy_ps4.o $(BUILD_DIR)/activity_time.o $(BUILD_DIR)/time_fields.o $(BUILD_DIR)/tv_db.o: src/tv_db.h
 $(BUILD_DIR)/activity_time.o $(BUILD_DIR)/collector.o: src/activity_time.h
+$(BUILD_DIR)/play_clock.o $(BUILD_DIR)/collector.o $(BUILD_DIR)/activity_time.o: src/title_index.h
 $(BUILD_DIR)/time_fields.o $(BUILD_DIR)/activity_time.o $(BUILD_DIR)/collector.o: src/time_fields.h
 $(BUILD_DIR)/main.o $(BUILD_DIR)/play_clock.o $(BUILD_DIR)/collector.o $(BUILD_DIR)/cloud_sync.o: src/play_clock.h
 $(BUILD_DIR)/play_clock.o $(BUILD_DIR)/time_fields.o: src/activity_time.h

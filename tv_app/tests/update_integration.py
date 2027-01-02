@@ -91,6 +91,7 @@ def build(text):
 
 def check_defaults(old,receipt,previous,results):
     """Exercise an unmodified candidate host against its real signed pair."""
+    one_file=old.endswith(b'PSSTATS1')
     def run(case,expected,mode,fw=lab.FW4):
         page=previous if case=='older' else receipt
         with server(case,page,old) as s, lab.Sim(fw) as t:
@@ -106,7 +107,8 @@ def check_defaults(old,receipt,previous,results):
                 (external/meta.name).write_bytes(receipt)
             elif case!='pc':
                 app.write_bytes(old if case!='tamper' else old[:-1]+bytes([old[-1]^1]))
-                if case!='missing':meta.write_bytes(previous if case=='stale' else receipt)
+                if case!='missing' and (not one_file or case in ('stale','paired','invalid-receipt','bad-link')):
+                    meta.write_bytes(previous if case=='stale' else receipt)
             if case=='invalid-receipt':meta.write_bytes(receipt[:-14]+b'bad\n')
             if case=='bad-link':
                 meta.rename(folder/'real')
@@ -165,8 +167,11 @@ def check_defaults(old,receipt,previous,results):
             print('PASS default',case,fw,expected,mode,flush=True)
     for fw in (lab.FW4,'0x05500000','0x07610000',lab.FW10,'0x11600000'):
         run('current','current','auto',fw)
-    for case in ('usb','pc','missing','stale','tamper','invalid-receipt','bad-link','hard-link','missing-app','notify'):
+    for case in ('usb','pc','tamper','hard-link','missing-app','notify'):
         run(case,'current','notify')
+    for case in ('missing','stale','invalid-receipt','bad-link'):
+        run(case,'current','auto' if one_file else 'notify')
+    if one_file:run('paired','current','auto')
     for case in ('off','broken','empty','unsafe-setting','setting-dir'):
         run(case,'disabled','off')
     for case in ('auto','switch-off','write-failure'):

@@ -1,4 +1,5 @@
 #include "collector.h"
+#include "title_index.h"
 #include "activity_time.h"
 #include "play_clock.h"
 #include "time_fields.h"
@@ -867,6 +868,11 @@ typedef struct collected_game {
     activity_session_rec_t live;
 } collected_game_t;
 
+_Static_assert(MAX_COLLECT_GAMES < 1024, "library index capacity");
+static const char *game_id(const void *rows, size_t i) {
+    return ((const collected_game_t *)rows)[i].title_id;
+}
+
 typedef struct {
     trophy_set_t set;
     int has_icon;
@@ -956,7 +962,8 @@ static int positive_counter(sqlite3_stmt *row, int col) {
 }
 
 static void probe_concept_times(sqlite3 *db, const char *icon_table,
-                                const collected_game_t *games, tv_snapshot_t *out) {
+                                const collected_game_t *games, tv_snapshot_t *out,
+                                uint16_t *by_title) {
     // Use exactly the verified icon table's player suffix. No global join,
     // no other UID, and one vote per primary title already in this library.
     const char *suffix = icon_table + (sizeof("tbl_iconinfo_") - 1);
@@ -972,12 +979,11 @@ static void probe_concept_times(sqlite3 *db, const char *icon_table,
     while ((rc = sqlite3_step(rows)) == SQLITE_ROW && ++count <= MAX_SCAN_ROWS) {
         const char *id = (const char *)sqlite3_column_text(rows, 0);
         if (!id || sqlite3_column_bytes(rows, 0) > 15) continue;
-        for (int i = 0; i < out->library_count; ++i) {
-            if (strcasecmp(id, games[i].title_id)) continue;
-            if (!seen[i]) { seen[i] = 1; ++matched; }
-            if (seen[i] == 1 && positive_counter(rows, 1)) { seen[i] = 2; ++positive; }
-            break;
-        }
+        uint16_t pos = *title_slot(by_title, 1024, games, game_id, id, 1);
+        if (!pos) continue;
+        int i = pos - 1;
+        if (!seen[i]) { seen[i] = 1; ++matched; }
+        if (seen[i] == 1 && positive_counter(rows, 1)) { seen[i] = 2; ++positive; }
     }
     if (rc == SQLITE_DONE) {
         out->concept_matched = matched;
@@ -1137,6 +1143,7 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
     ps4_notif_list_t notifs;
     ps4_notif_load_for_uid((uint32_t)user, &notifs);
     size_t n_games = 0;
+    uint16_t by_title[1024] = {0};
     out->glt_positive = out->concept_matched = out->concept_positive = -1;
 
     char table[64] = {0};
@@ -1184,11 +1191,8 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
                 sqlite3_int64 secs = scan_duration(rows);
                 if (!tid || !is_valid_title_id(tid) || !is_game_name_allowed(tname)) continue;
 
-                int dup = 0;
-                for (size_t i = 0; i < n_games; i++) {
-                    if (strcasecmp(games[i].title_id, tid) == 0) { dup = 1; break; }
-                }
-                if (dup) continue;
+                uint16_t *slot = title_slot(by_title, 1024, games, game_id, tid, 1);
+                if (*slot) continue;
 
                 collected_game_t *g = &games[n_games];
                 memset(g, 0, sizeof(*g));
@@ -1197,7 +1201,7 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
                 snprintf(g->name, sizeof(g->name), "%s", tname);
                 trim_text(g->name);
                 if (g->name[0] == '\0') continue;
-                n_games++;
+                *slot = (uint16_t)++n_games;
                 snprintf(g->platform, sizeof(g->platform), "%s", strncmp(g->title_id, "CUSA", 4) == 0 ? "ps4" : "ps5");
                 g->playtime_sec = (long long)secs;
                 if (secs < 0) out->unknown_times++;
@@ -1228,7 +1232,7 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
             }
             sqlite3_finalize(rows);
         }
-        if (out->library_count) probe_concept_times(db, table, games, out);
+        if (out->library_count) probe_concept_times(db, table, games, out, by_title);
     }
     /* A progressing native counter is authoritative. Clock and log estimates
        overlap, so never add their totals or use them to invent new games. */

@@ -48,8 +48,8 @@ int update_default_eligible(unsigned gen,uint32_t fw) {
     probes++;
     return 1;
 }
-const char *update_install(unsigned g,const update_manifest_t *m,const void *s,size_t n) {
-    (void)g;(void)m;(void)s;(void)n;assert(0);return NULL;
+const char *update_install(unsigned g,uint32_t fw,const update_manifest_t *m,const void *s,size_t n) {
+    (void)g;(void)fw;(void)m;(void)s;(void)n;assert(0);return NULL;
 }
 int update_read_setting(char *out,size_t cap){(void)out;(void)cap;return implicit?1:-1;}
 int update_write_setting(const char *s){assert(!strcmp(s,"notify"));settings++;return 0;}

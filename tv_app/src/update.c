@@ -165,7 +165,7 @@ static const char *check(unsigned gen, int automatic) {
         return "available";
     }
     if (!update_continue(gen)) return "paused";
-    return update_install(gen,&m,text,size);
+    return update_install(gen,fw,&m,text,size);
 }
 
 void *update_thread(void *arg) {

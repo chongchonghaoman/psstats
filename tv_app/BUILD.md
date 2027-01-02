@@ -41,7 +41,19 @@ node tv_app/tests/cover_roundtrip.mjs "$PWD/tv_app/build/tv-host"
 
 The cover test uploads a localized icon to a local instance of the repository handlers using an in-memory store. If the server supports single uploads only, the batch and retry tests use a local protocol fixture. Use `--compat` to test single uploads separately.
 
-Build 30503 of v0.3.5 defaults to automatic updates for a verified internal pair on compatible firmware. Build 30501 required opt-in. Both honor saved settings. The default build writes `out/psstats-v0.3.5.elf`. Debug paths, compiler flags and the SDK affect binary checksums. Generate a matching signed manifest for the exact output file. The published signed manifest is in `server/downloads/psstats-connect.elf.manifest`. Only the release maintainer can sign for this channel. Keep the private key offline. Never deploy a key or replace the binary under an existing build number. The integration test in `tv_app/tests/update_integration.py` uses a loopback server. Test the current host with `--defaults --host HOST --elf ELF --manifest MANIFEST --previous-manifest PREVIOUS`. For upgrade scenarios use a host compiled with the earlier build number and signed current, newer and firmware-limited fixtures.
+The v0.3.5 build 30505 installer accepts a signed single file at `/data/ps5_autoloader/psstats-connect.elf`. The verified internal copy enables automatic updates by default on compatible firmware. Saved preferences take priority. An unsigned local build does not establish eligibility. Builds 30503 and 30504 use a separate signed manifest.
+
+The maintainer can package the linked output with the offline signer. Supply the signing key through its established secure input.
+
+```sh
+node tv_app/tools/sign_update.mjs --key - --version 0.3.5 --build 30505 \
+  --elf out/psstats-v0.3.5.elf --embedded-elf psstats-connect.elf \
+  --out psstats-connect.elf.manifest
+```
+
+The embedded receipt signs the linked ELF size and digest, version, build and firmware limits under the PSStats-Receipt-v1 prefix. Its footer is the four-byte little-endian receipt length followed by PSSTATS1. The separate channel manifest signs the entire packaged file under PSStats-Connect. It remains necessary on the update server and for older updater clients. Players installing this signed build manually need only the packaged ELF. Do not distribute the raw linker output, expose the private key or reuse a released build number.
+
+Use `tv_app/tests/update_integration.py --defaults --host HOST --elf ELF --manifest MANIFEST --previous-manifest PREVIOUS` against loopback fixtures. Exercise older updaters with their corresponding host program and current, newer and firmware-limited signed fixtures.
 
 Run the offline fixtures from the repository root with the host executable retained above. They require the server packages and use loopback and an in-memory account store.
 

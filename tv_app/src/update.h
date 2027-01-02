@@ -17,7 +17,7 @@ int update_idle(unsigned generation, const char *phase);
 int update_default_eligible(unsigned generation, uint32_t firmware);
 int update_begin_commit(unsigned generation);
 void update_end_commit(int installed);
-const char *update_install(unsigned generation, const update_manifest_t *target,
+const char *update_install(unsigned generation, uint32_t firmware, const update_manifest_t *target,
                            const void *signed_text, size_t length);
 int update_write_setting(const char *contents);
 /* 0 = present, 1 = genuinely absent, -1 = unsafe, invalid or unreadable. */

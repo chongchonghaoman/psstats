@@ -12,6 +12,8 @@ typedef struct {
 } update_manifest_t;
 
 int update_manifest_verify(const void *data, size_t len, update_manifest_t *out);
+/* Embedded receipts sign the linked ELF prefix, never a channel download. */
+int update_receipt_verify(const void *data, size_t len, update_manifest_t *out);
 int update_version_code(const char *s);
 
 #endif

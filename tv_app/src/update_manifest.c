@@ -60,11 +60,11 @@ int update_version_code(const char *s) {
     return code;
 }
 
-int update_manifest_verify(const void *data, size_t len, update_manifest_t *out) {
-    static const char prefix[]="PSStats-Connect\n";
-    if (!data || !out || len<=sizeof(prefix)-1 || len>2048 || memchr(data,0,len) ||
-        memcmp(data,prefix,sizeof(prefix)-1)) return -1;
-    cursor_t c={(const char *)data+sizeof(prefix)-1,(const char *)data+len};
+static int verify_signed(const void *data, size_t len, update_manifest_t *out,
+                         const char *prefix, size_t prefix_len) {
+    if (!data || !out || len<=prefix_len || len>2048 || memchr(data,0,len) ||
+        memcmp(data,prefix,prefix_len)) return -1;
+    cursor_t c={(const char *)data+prefix_len,(const char *)data+len};
     update_manifest_t tmp={0};
     const char *s;
     size_t n;
@@ -90,4 +90,14 @@ int update_manifest_verify(const void *data, size_t len, update_manifest_t *out)
     if (!br_ecdsa_i31_vrfy_asn1(&br_ec_p256_m31,hash,sizeof(hash),&pk,sig,n/2)) return -1;
     *out=tmp;
     return 0;
+}
+
+int update_manifest_verify(const void *data, size_t len, update_manifest_t *out) {
+    static const char prefix[]="PSStats-Connect\n";
+    return verify_signed(data,len,out,prefix,sizeof(prefix)-1);
+}
+
+int update_receipt_verify(const void *data, size_t len, update_manifest_t *out) {
+    static const char prefix[]="PSStats-Receipt-v1\n";
+    return verify_signed(data,len,out,prefix,sizeof(prefix)-1);
 }

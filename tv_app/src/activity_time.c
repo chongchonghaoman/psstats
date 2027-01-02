@@ -1,4 +1,5 @@
 #include "activity_time.h"
+#include "title_index.h"
 #include "time_fields.h"
 #include "tv_db.h"
 #include "sqlite3.h"
@@ -130,8 +131,27 @@ static const char *field(sqlite3_stmt *row, int col) {
     return s && strlen(s) == (size_t)sqlite3_column_bytes(row, col) ? s : "";
 }
 
-static int read_event(sqlite3_stmt *row, uint32_t uid, activity_title_t *titles,
-                      size_t count, activity_event_t *event) {
+/* The shared-session pass must resolve IDs exactly like the first pass.
+   Activity records are case-sensitive even when the icon table is not. */
+typedef struct {
+    const activity_title_t *titles;
+    size_t count;
+    uint16_t slots[1024];
+} activity_index_t;
+
+static const char *activity_id(const void *rows, size_t i) {
+    return ((const activity_title_t *)rows)[i].title_id;
+}
+static int find_title(activity_index_t *index, const char *title) {
+    if (index->count <= 512)
+        return (int)*title_slot(index->slots,1024,index->titles,activity_id,title,0) - 1;
+    for (size_t i = 0; i < index->count; ++i)
+        if (!strcmp(title,index->titles[i].title_id)) return (int)i;
+    return -1;
+}
+
+static int read_event(sqlite3_stmt *row, uint32_t uid, activity_index_t *index,
+                      activity_event_t *event) {
     int slot = activity_player_slot(row, uid, &event->multi);
     if (slot < 0) return 0;
     const char *category = field(row, 8);
@@ -139,10 +159,8 @@ static int read_event(sqlite3_stmt *row, uint32_t uid, activity_title_t *titles,
     if (!strcasecmp(category, "non_game") ||
         (strcasecmp(category, "game") && (n < 5 || strcasecmp(category + n - 5, "_game")))) return 0;
     const char *title = field(row, 6);
-    size_t i = 0;
-    for (; i < count; i++) if (!strcmp(title, titles[i].title_id)) break;
-    if (i == count) return 0;
-    event->title = (int)i;
+    event->title = find_title(index,title);
+    if (event->title < 0) return 0;
     const char *type = field(row, 17);
     if (strcmp(type, "text") && strcmp(type, "integer")) return 0;
     if (sqlite3_column_type(row, 7) == SQLITE_FLOAT) return 0;
@@ -191,6 +209,7 @@ typedef struct {
     int64_t start, end;
 } session_t;
 typedef struct {
+    activity_index_t index;
     uint16_t bucket[BUCKETS];
     session_t *items;
     size_t used, capacity;
@@ -225,7 +244,6 @@ static session_t *session_key(sessions_t *s, int title, const char *id, int crea
    infer wall/total time for such a session. Compare only title/session keys,
    without selecting any other user's IDs, playtimes, or raw log payloads. */
 static int mark_shared_keys(sqlite3 *db, const char *slot[4], uint32_t uid,
-                            const activity_title_t *titles, size_t count,
                             sessions_t *sessions) {
     char sql[1024];
     int len = snprintf(sql, sizeof(sql),
@@ -241,12 +259,10 @@ static int mark_shared_keys(sqlite3 *db, const char *slot[4], uint32_t uid,
         rc = SQLITE_OK;
         const char *title = field(rows, 0), *session = field(rows, 1);
         if (!session[0] || strlen(session) >= sizeof(sessions->items[0].id)) continue;
-        for (size_t i = 0; i < count; i++) {
-            if (strcmp(title, titles[i].title_id)) continue;
-            session_t *found = session_key(sessions,(int)i,session,0);
-            if (found) found->multi = 1;
-            break;
-        }
+        int i = find_title(&sessions->index,title);
+        if (i < 0) continue;
+        session_t *found = session_key(sessions,i,session,0);
+        if (found) found->multi = 1;
     }
     sqlite3_finalize(rows);
     return rc;
@@ -335,12 +351,12 @@ static void add_history_day(activity_history_t *h, const char date[11], int seg_
     d->duration_sec = seg_sec > MAX_SESSION_SECONDS ? MAX_SESSION_SECONDS : seg_sec;
 }
 
-static void add_history_session(activity_history_t *h, int64_t start_ms, int64_t end_ms, int sec) {
-    if (!h || sec <= 0) return;
+static int add_history_session(activity_history_t *h, int64_t start_ms, int64_t end_ms, int sec) {
+    if (!h || sec <= 0) return 0;
     if (h->n_sessions == h->cap_sessions) {
         size_t nc = h->cap_sessions ? h->cap_sessions * 2 : 16;
         activity_session_rec_t *p = (activity_session_rec_t *)realloc(h->sessions, nc * sizeof(*p));
-        if (!p) return;
+        if (!p) return 0;
         h->sessions = p;
         h->cap_sessions = nc;
     }
@@ -349,6 +365,7 @@ static void add_history_session(activity_history_t *h, int64_t start_ms, int64_t
         .end_ms = end_ms,
         .duration_sec = sec > MAX_SESSION_SECONDS ? MAX_SESSION_SECONDS : sec
     };
+    return 1;
 }
 
 static void record_session_history(activity_history_t *h, const session_t *s, int seconds) {
@@ -363,7 +380,7 @@ static void record_session_history(activity_history_t *h, const session_t *s, in
     }
     if (start_ms < MIN_HISTORY_MS) return;
 
-    add_history_session(h, start_ms, end_ms, (int)sec_capped);
+    if (!add_history_session(h, start_ms, end_ms, (int)sec_capped)) return;
 
     int64_t span_ms = end_ms - start_ms;
     int64_t cursor_ms = start_ms;
@@ -397,7 +414,7 @@ static void add_clock_segment(activity_history_t *h, int64_t start_ms, int64_t e
                               int seconds) {
     if (!h || seconds <= 0) return;
     if (seconds > MAX_SESSION_SECONDS) seconds = MAX_SESSION_SECONDS;
-    add_history_session(h, start_ms, end_ms, seconds);
+    if (!add_history_session(h, start_ms, end_ms, seconds)) return;
     /* A local span with an unusable wall clock is still useful as a total, but
        must not be assigned to an invented calendar date. */
     if (start_ms < MIN_HISTORY_MS || end_ms < start_ms || end_ms > MAX_HISTORY_MS) return;
@@ -425,9 +442,18 @@ static void add_clock_segment(activity_history_t *h, int64_t start_ms, int64_t e
     }
 }
 
+typedef struct { int64_t start, end; } interval_t;
+
+static int by_start(const void *a, const void *b) {
+    const interval_t *x = a, *y = b;
+    return (x->start > y->start) - (x->start < y->start);
+}
+
 void activity_merge_clock(activity_history_t *h, const activity_session_rec_t *spans,
                           size_t count) {
-    if (!h || !spans) return;
+    if (!h || !spans || !count) return;
+    interval_t *covered = NULL;
+    size_t capacity = 0;
     for (size_t i = 0; i < count; ++i) {
         const activity_session_rec_t *in = &spans[i];
         if (in->duration_sec <= 0) continue;
@@ -437,38 +463,35 @@ void activity_merge_clock(activity_history_t *h, const activity_session_rec_t *s
            the measured total, but deliberately omit daily attribution. */
         if (a < MIN_HISTORY_MS || b<=a || b>MAX_HISTORY_MS) continue;
         int64_t span = b - a;
-        size_t cap = h->n_sessions * 2 + 2, n = 2;
-        int64_t *bounds = (int64_t *)malloc(cap * sizeof(*bounds));
-        if (!bounds) continue;
-        bounds[0] = a; bounds[1] = b;
+        /* Collect only intersecting ranges. Process each gap once, including
+           gaps left by prior clock spans in this same batch. */
+        size_t n = 0;
         for (size_t j = 0; j < h->n_sessions; ++j) {
             const activity_session_rec_t *old = &h->sessions[j];
-            if (old->start_ms >= MIN_HISTORY_MS && old->end_ms >= old->start_ms &&
-                old->end_ms <= MAX_HISTORY_MS && old->end_ms > a && old->start_ms < b) {
-                bounds[n++] = old->start_ms > a ? old->start_ms : a;
-                bounds[n++] = old->end_ms < b ? old->end_ms : b;
+            if (old->end_ms <= a || old->start_ms >= b || old->start_ms < MIN_HISTORY_MS ||
+                old->end_ms < old->start_ms || old->end_ms > MAX_HISTORY_MS) continue;
+            if (n == capacity) {
+                size_t next = capacity ? capacity * 2 : 8;
+                interval_t *p = realloc(covered, next * sizeof(*p));
+                if (!p) goto done; /* Never credit a partially checked span. */
+                covered = p;
+                capacity = next;
             }
+            covered[n++] = (interval_t){old->start_ms,old->end_ms};
         }
-        for (size_t x = 1; x < n; ++x) {
-            int64_t v = bounds[x]; size_t y = x;
-            while (y && bounds[y-1] > v) { bounds[y] = bounds[y-1]; --y; }
-            bounds[y] = v;
-        }
-        for (size_t j = 0; j + 1 < n; ++j) {
-            int64_t left = bounds[j], right = bounds[j+1];
-            if (right <= left) continue;
-            int covered = 0;
-            for (size_t k = 0; k < h->n_sessions; ++k) {
-                const activity_session_rec_t *old = &h->sessions[k];
-                if (old->start_ms <= left && old->end_ms >= right) { covered = 1; break; }
-            }
-            if (!covered) {
+        if (n > 1) qsort(covered,n,sizeof(*covered),by_start);
+        int64_t left = a;
+        for (size_t j = 0; j <= n && left < b; ++j) {
+            int64_t right = j < n ? covered[j].start : b;
+            if (right > left) {
                 int part = (int)(((int64_t)sec*(right-a))/span - ((int64_t)sec*(left-a))/span);
                 if (part > 0) add_clock_segment(h, left, right, part);
             }
+            if (j < n && covered[j].end > left) left = covered[j].end;
         }
-        free(bounds);
     }
+done:
+    free(covered);
     if (h->n_sessions>1) qsort(h->sessions,h->n_sessions,sizeof(*h->sessions),cmp_session_desc);
     if (h->n_days>1) qsort(h->days,h->n_days,sizeof(*h->days),cmp_day_asc);
 }
@@ -508,11 +531,19 @@ const char *activity_read_all(const char *uri, uint32_t uid, activity_title_t *t
     int rc;
     sessions = calloc(1,sizeof(*sessions));
     if (!sessions) goto done;
+    sessions->index.titles = titles;
+    sessions->index.count = total_count;
+    if (total_count <= 512) {
+        for (size_t i = 0; i < total_count; ++i) {
+            uint16_t *slot = title_slot(sessions->index.slots,1024,titles,activity_id,titles[i].title_id,0);
+            if (!*slot) *slot = (uint16_t)(i+1);
+        }
+    }
     size_t seen = 0;
     while ((rc = sqlite3_step(rows)) == SQLITE_ROW) {
         if (++seen % 256 == 0 && expired(&deadline)) { status = "limited"; goto done; }
         activity_event_t event = {0};
-        if (!read_event(rows, uid, titles, total_count, &event)) continue;
+        if (!read_event(rows, uid, &sessions->index, &event)) continue;
         session_t *session = session_key(sessions,event.title,event.id,1);
         if (!session) { status = "limited"; goto done; }
         accumulate(session,&event);
@@ -522,7 +553,7 @@ const char *activity_read_all(const char *uri, uint32_t uid, activity_title_t *t
     for (size_t i = 0; i < sessions->used; ++i) {
         const session_t *s = &sessions->items[i];
         if (!s->priority || s->personal >= 0 || s->multi) continue;
-        rc = mark_shared_keys(db, slots, uid, titles, total_count, sessions);
+        rc = mark_shared_keys(db, slots, uid, sessions);
         if (rc == SQLITE_INTERRUPT) status = "limited";
         if (rc != SQLITE_DONE) goto done;
         break;

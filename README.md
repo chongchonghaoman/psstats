@@ -40,7 +40,7 @@
 
 ## v0.3.5 · 自动更新与离线计时
 
-[下载完整安装包（含签名清单）](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/PSStats-v0.3.5.zip) · [下载 PS5 ELF（v0.3.5）](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/psstats-connect.elf) · [更新说明与校验文件](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5) · [仓库内的 ELF](./server/downloads/psstats-connect.elf) · [构建与验证](./tv_app/BUILD.md)
+[下载 PS5 ELF（v0.3.5）](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/psstats-connect.elf) · [更新说明与校验文件](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5) · [仓库内的 ELF](./server/downloads/psstats-connect.elf) · [构建与验证](./tv_app/BUILD.md)
 
 系统没有提供游戏时长时，保持 PSStats Connect 运行即可记录已确认的前台游玩时间。断网时数据保存在主机上，重连后自动同步。系统计时正常的游戏仍优先使用原生数据。
 
@@ -48,9 +48,9 @@
 - **减少写入。** 独立计时默认每 10 秒在后台保存一次。进入菜单、切换或退出游戏时提前保存。大型记录文件优先写入有变化的部分。
 - **保留最后一段。** 正常退出会等待保存完成。突然断电可能丢失尚未写入的时间，存储较慢时保存间隔会延长。
 
-**构建 30503** 在固件兼容、内置安装验证通过时默认开启自动更新。已保存的「关闭」「仅提醒」或「自动更新」优先。手动升级时请停止旧版，备份 ELF，保留整个 `/data/ps5stats/` 目录。原本使用 `/data/ps5_autoloader/` 的玩家，请将 ZIP 内的 `psstats-connect.elf` 和 `psstats-connect.elf.manifest` 一起放入原目录。没有匹配的内置安装时默认仅提醒。U 盘、电脑发送和管理器导入请继续手动升级。即便从其他位置启动，插件仍只核验上述内置副本。可在主机「账号与云同步 → 更新设置」中关闭。
+**构建 30505** 已将签名凭据放进 `psstats-connect.elf`。手动升级请退出旧版、备份原文件并保留 `/data/ps5stats/`。使用内置自动加载目录时，只需替换 `/data/ps5_autoloader/psstats-connect.elf`，无需修改启动列表。固件兼容、内置副本验证通过时默认开启自动更新，已保存的偏好优先。即使从其他位置启动，也只检查上述内置路径。没有可验证的内置副本时默认仅提醒。可在电视端「账号与云同步 → 更新设置」更改。
 
-连续运行时每天检查一次，游戏计时期间暂停请求下一段。签名和文件摘要检查通过后保留旧版，下次正常启动生效。手动恢复方法见 ZIP 内的使用说明。
+连续运行时每天检查一次，游戏计时期间暂停请求下一段。核验通过后备份旧文件，下次正常启动生效。需要回退时请退出插件再恢复备份的 ELF。若退回旧双文件版，一并恢复其配套清单。本次还加快了大型游戏库扫描，并修复内存分配失败后重试可能导致当天统计重复增加的问题。
 
 ### [v0.3.4 更新记录](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.4)
 

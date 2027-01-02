@@ -40,7 +40,7 @@
 
 ## v0.3.5 · Automatic updates and offline playtime
 
-[Download ZIP with signed manifest](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/PSStats-v0.3.5.zip) · [Download PS5 ELF (v0.3.5)](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/psstats-connect.elf) · [Release notes and checksums](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5) · [Repository copy](./server/downloads/psstats-connect.elf) · [Build and test](./tv_app/BUILD.md)
+[Download PS5 ELF (v0.3.5)](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/psstats-connect.elf) · [Release notes and checksums](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5) · [Repository copy](./server/downloads/psstats-connect.elf) · [Build and test](./tv_app/BUILD.md)
 
 If your console does not report playtime, keep PSStats Connect running while you play. It tracks confirmed foreground time, saves it locally while offline and syncs when you reconnect. Reliable console playtime still takes priority.
 
@@ -48,9 +48,9 @@ If your console does not report playtime, keep PSStats Connect running while you
 - **Reduce writes.** The independent timer normally saves in the background every 10 seconds. Opening the system menu, switching games or closing a game triggers an earlier save. Large records normally need only the changed blocks written.
 - **Keep the final seconds.** A normal shutdown waits for pending saves. Abrupt power loss can discard unsaved time, especially when slow storage lengthens the save interval.
 
-**Build 30503** enables automatic updates by default for verified internal installations with compatible firmware. A saved Off, Notify only or Automatic setting takes priority. For a manual upgrade, stop the client, back up the ELF, keep the entire `/data/ps5stats/` directory and install both `psstats-connect.elf` and `psstats-connect.elf.manifest` in your existing `/data/ps5_autoloader/` directory. Without a verified pair the default is Notify only. The client only checks this internal location, even if launched elsewhere. For USB, PC transfers or manager imports, use manual updates. You can turn checks off on the console.
+**Build 30505** includes a signed receipt inside `psstats-connect.elf`. For a manual upgrade, stop the old client, back up the original files and keep `/data/ps5stats/`. If you use the internal autoloader, replace only `/data/ps5_autoloader/psstats-connect.elf`. Leave the startup list as it is. Automatic updates are on by default for a verified internal copy on compatible firmware. Saved choices take priority. The client only checks this internal path, even if launched elsewhere. Without that copy the default is Notify only.
 
-The client checks daily while running, pauses between chunks during tracked play, verifies the signature and digest and keeps a backup. Updates apply on the next normal launch. The ZIP includes manual recovery instructions.
+The client checks daily while running and pauses between chunks during tracked play. Updates take effect on the next normal launch after verification and backup. To roll back, stop the client and restore the old ELF, along with its matching manifest if you used the older two-file installation. This build speeds up large library scans and fixes a rare double count in daily totals after a failed allocation and retry.
 
 ### [v0.3.4 release notes](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.4)
 
