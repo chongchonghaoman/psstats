@@ -38,9 +38,9 @@
 
 ---
 
-## v0.3.5 · Offline playtime and smarter saves
+## v0.3.5 · Optional automatic updates and offline playtime
 
-[Download PS5 ELF (v0.3.5)](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/psstats-connect.elf) · [Release notes and checksums](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5) · [Repository copy](./server/downloads/psstats-connect.elf) · [Build and test](./tv_app/BUILD.md)
+[Download ZIP with signed manifest](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/PSStats-v0.3.5.zip) · [Download PS5 ELF (v0.3.5)](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/psstats-connect.elf) · [Release notes and checksums](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5) · [Repository copy](./server/downloads/psstats-connect.elf) · [Build and test](./tv_app/BUILD.md)
 
 If your console does not report playtime, keep PSStats Connect running while you play. It tracks confirmed foreground time, saves it locally while offline and syncs when you reconnect. Reliable console playtime still takes priority.
 
@@ -48,7 +48,9 @@ If your console does not report playtime, keep PSStats Connect running while you
 - **Reduce writes.** The independent timer normally saves in the background every 10 seconds. Opening the system menu, switching games or closing a game triggers an earlier save. Large records normally need only the changed blocks written.
 - **Keep the final seconds.** A normal shutdown waits for pending saves. Abrupt power loss can discard unsaved time, especially when slow storage lengthens the save interval.
 
-Stop the old client, **replace only `psstats-connect.elf` and keep the entire `/data/ps5stats/` directory**. Use the same local PS5 user and PSStats account to keep your pairing and playtime records.
+**Build 30501** adds optional signed updates. Even earlier v0.3.5 clients need one manual upgrade. Stop the old client, back up the ELF and keep the entire `/data/ps5stats/` directory. If you already run `/data/ps5_autoloader/psstats-connect.elf`, install both the ELF and its matching `psstats-connect.elf.manifest` from the ZIP there. Keep the names unchanged. Confirm automatic updates on the console in update settings. The default is Off. For USB, PC transfers, manager imports or other paths, use Off or Notify only and continue updating manually.
+
+The client checks daily while running, pauses between chunks during tracked play, verifies the signature and digest and keeps a backup. Updates apply on the next normal launch. The ZIP includes manual recovery instructions.
 
 ### [v0.3.4 release notes](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.4)
 

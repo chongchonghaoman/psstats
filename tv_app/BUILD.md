@@ -41,15 +41,7 @@ node tv_app/tests/cover_roundtrip.mjs "$PWD/tv_app/build/tv-host"
 
 The cover test uploads a localized icon to a local instance of the repository handlers using an in-memory store. If the server supports single uploads only, the batch and retry tests use a local protocol fixture. Use `--compat` to test single uploads separately.
 
-The website, [GitHub release](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5) and `server/downloads/psstats-connect.elf` share one ELF. The default build writes `out/psstats-v0.3.5.elf`. Debug paths, compiler flags and the SDK affect binary checksums.
-
-To reproduce the release layout, use a clean checkout and the pinned toolchain with these debug path mappings. The checksum on the release page applies to the downloaded ELF.
-
-```sh
-make -C tv_app BUILD_DIR=build-smart OUT_DIR=../out-smart \
-  CC="$PS5_PAYLOAD_SDK/bin/prospero-clang -ffile-prefix-map=$PWD=. -ffile-prefix-map=$HOME=toolchain -fdebug-compilation-dir=tv_app" all
-cmp out-smart/psstats-v0.3.5.elf server/downloads/psstats-connect.elf
-```
+The auto-update edition of v0.3.5 uses build number 30501. The previously published v0.3.5 has a different checksum and lacks the updater. The default build writes `out/psstats-v0.3.5.elf`. Debug paths, compiler flags and the SDK affect binary checksums. Generate a matching signed manifest for the exact output file. The published signed manifest is in `server/downloads/psstats-connect.elf.manifest`. Only the release maintainer can sign for this channel. Keep the private key offline. Never deploy a key or replace the binary under an existing build number. The integration test in `tv_app/tests/update_integration.py` requires signed current, newer and firmware-limited fixtures and uses a loopback server.
 
 Run the offline fixtures from the repository root with the host executable retained above. They require the server packages and use loopback and an in-memory account store.
 

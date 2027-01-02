@@ -50,6 +50,8 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
   let owner = 0, scan = "", stateRequest = 0, checkingPlayer = false;
   let activity = "", estimatedGames = 0, unknownTimes = 0;
   let reviewSeconds = 0, reviewTicket = "", confirmChoice = null;
+  let updateInfo = { mode: "off", state: "disabled", build: 0, latestBuild: 0, latestVersion: "", local: false };
+  let updateRequest = 0, updateBusy = false, updateAutoConfirm = false;
 
   const t = (key, args = {}) => (packs[lang][key] || packs.en[key] || key)
     .replace(/\{(\w+)\}/g, (_, name) => String(args[name]));
@@ -207,8 +209,85 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
         } catch (e) {}
       }
       if (onDone) onDone();
+      else render();
     };
     xhr.send();
+  }
+
+  // Update status is deliberately independent from pairing/state polling. A LAN failure
+  // must never delay or reset the pairing countdown.
+  function fetchUpdate() {
+    if (updateBusy || updateAutoConfirm) return;
+    const old = JSON.stringify(updateInfo);
+    const request = ++updateRequest;
+    const xhr = new XMLHttpRequest();
+    xhr.open("GET", "/api/update", true);
+    xhr.timeout = 6000;
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4 || request !== updateRequest) return;
+      if (xhr.status === 200) {
+        try {
+          const data = JSON.parse(xhr.responseText);
+          if (data && typeof data === "object") {
+            updateInfo = {
+              mode: ["off", "notify", "auto"].includes(data.mode) ? data.mode : "off",
+              state: typeof data.state === "string" ? data.state : "disabled",
+              build: Number(data.build) || 0,
+              latestBuild: Number(data.latestBuild) || 0,
+              latestVersion: typeof data.latestVersion === "string" ? data.latestVersion : "",
+              local: data.local === true
+            };
+          }
+        } catch (e) {}
+      }
+      if (old !== JSON.stringify(updateInfo) && screen === "account" && !document.hidden && !updateAutoConfirm) {
+        render(document.activeElement && document.activeElement.dataset.nav);
+      }
+    };
+    xhr.send();
+  }
+
+  function setUpdateMode(mode, confirmed) {
+    if (!updateInfo.local || updateBusy) return;
+    if (mode === "auto" && !confirmed) {
+      updateAutoConfirm = true;
+      if (screen === "account") render("update-auto-cancel");
+      return;
+    }
+    ++updateRequest;
+    updateBusy = true;
+    updateAutoConfirm = false;
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/update", true);
+    xhr.timeout = 6000;
+    xhr.setRequestHeader("Content-Type", "application/json");
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) return;
+      updateBusy = false;
+      if (xhr.status !== 200) updateInfo.state = "storage";
+      if (xhr.status === 200) {
+        try {
+          const data = JSON.parse(xhr.responseText);
+          if (data && typeof data === "object") {
+            updateInfo.mode = ["off", "notify", "auto"].includes(data.mode) ? data.mode : updateInfo.mode;
+            updateInfo.state = typeof data.state === "string" ? data.state : updateInfo.state;
+            updateInfo.build = Number(data.build) || updateInfo.build;
+            updateInfo.latestBuild = Number(data.latestBuild) || 0;
+            updateInfo.latestVersion = typeof data.latestVersion === "string" ? data.latestVersion : "";
+            updateInfo.local = data.local === true;
+          }
+        } catch (e) {}
+      }
+      if (screen === "account") render("update-" + mode);
+    };
+    xhr.send(JSON.stringify({ mode: mode }));
+  }
+
+  function updateStateLabel() {
+    const labels = isZh()
+      ? { disabled: "已关闭", waiting: "等待检查", checking: "正在检查", current: "已是最新", available: "有新版本", downloading: "正在下载", ready: "下次启动生效", offline: "更新源暂不可用", invalid: "更新信息无效", unsupported: "无法核实内置安装，请检查 ELF 和配套清单", storage: "写入失败", incompatible: "不兼容", paused: "已暂停" }
+      : { disabled: "Off", waiting: "Waiting", checking: "Checking", current: "Up to date", available: "Update available", downloading: "Downloading", ready: "Ready for next launch", offline: "Update source unavailable", invalid: "Invalid update", unsupported: "Unsupported", storage: "Could not save", incompatible: "Incompatible", paused: "Paused" };
+    return labels[updateInfo.state] || updateInfo.state;
   }
 
   // Poll just the generation, not the entire library. Also check on TV resume.
@@ -618,6 +697,34 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     addCard(isZh() ? "本机地址 / 版本" : "PS5", "http://" + (sysInfo.ip || "127.0.0.1") + ":" + (sysInfo.port || 7788) + (version ? " · v" + version : ""));
     box.append(grid);
 
+    const update = node("section", "update-panel");
+    update.append(node("h2", "", isZh() ? "更新设置" : "Update settings"));
+    const updateLine = updateInfo.latestBuild > updateInfo.build
+      ? (isZh() ? "发现 v" + (updateInfo.latestVersion || "新版本") + "（构建 " + updateInfo.latestBuild + "）" : "v" + (updateInfo.latestVersion || "new version") + " (build " + updateInfo.latestBuild + ") available")
+      : (isZh() ? "当前版本 · 构建 " + (updateInfo.build || "—") : "Current version · build " + (updateInfo.build || "—"));
+    update.append(node("p", "update-status", updateLine + " · " + updateStateLabel()));
+    const updateHint = updateInfo.local
+      ? (isZh() ? "仅更新内置硬盘上的 PSStats 插件。游戏中暂停下载，下次启动生效。" : "Internal storage only. Downloads pause during gameplay. Changes take effect on next launch.")
+      : (isZh() ? "请在 PS5 上打开 PSStats 修改设置。局域网页面仅供查看。" : "Change settings on the PS5. LAN access is read-only.");
+    update.append(node("small", "quiet", updateHint));
+    const updateActions = node("div", "sync-actions");
+    [["off", isZh() ? "关闭" : "Off"], ["notify", isZh() ? "仅提醒" : "Notify only"], ["auto", isZh() ? "自动更新" : "Automatic"]].forEach(pair => {
+      const control = button("update-" + pair[0], pair[1], () => setUpdateMode(pair[0], false), "filter");
+      control.setAttribute("aria-pressed", String(updateInfo.mode === pair[0]));
+      if (!updateInfo.local) control.disabled = true;
+      updateActions.append(control);
+    });
+    if (updateAutoConfirm) {
+      updateActions.textContent = "";
+      update.append(node("p", "update-confirm", isZh()
+        ? "允许替换内置硬盘上已验证的 psstats-connect.elf 和配套清单吗？"
+        : "Allow replacement of the verified psstats-connect.elf and its manifest on internal storage?"));
+      updateActions.insertBefore(button("update-auto-cancel", isZh() ? "取消" : "Cancel", () => { updateAutoConfirm = false; render("update-auto"); }, "utility"), updateActions.firstChild);
+      const confirm = button("update-auto-confirm", isZh() ? "确认开启" : "Enable", () => setUpdateMode("auto", true), "primary");
+      updateActions.append(confirm);
+    }
+    update.append(updateActions);
+
     if (syncInfo.lastError) {
       box.append(node("p", "pair-sub", formatSyncError(syncInfo.lastError)));
     }
@@ -636,7 +743,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
     }
     acts.append(button("account-rescan", isZh() ? "重新扫描本机数据" : t("ui.refresh"), triggerRescan, "utility"));
     box.append(acts);
-    main.append(box);
+    main.append(box, update);
   }
 
   function reviewDuration(sec) {
@@ -691,6 +798,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
   }
 
   function render(focusKey) {
+    if (screen !== "account") updateAutoConfirm = false;
     clearInterval(pairingTimer);
     hero = null; shelf = null;
     document.documentElement.lang = lang; document.documentElement.dir = rtl() ? "rtl" : "ltr";
@@ -707,7 +815,7 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
   }
   function move(key) {
     const active = document.activeElement;
-    const all = [...root.querySelectorAll("[data-nav]")];
+    const all = [...root.querySelectorAll("[data-nav]")].filter(control => !control.disabled);
     if (!all.includes(active)) { focus("tab-" + tab); return; }
     const horizontal = key === "left" || key === "right";
     if (horizontal && active.classList.contains("game-card")) {
@@ -791,7 +899,9 @@ function startDisplay(root, makeLibrary, qrcode, bundle) {
   document.addEventListener("visibilitychange", checkPlayer);
   window.addEventListener("focus", checkPlayer);
   setInterval(checkPlayer, 3000);
+  setInterval(() => { if (screen === "account" && !document.hidden) fetchUpdate(); }, 4000);
   render();
   fetchState();
+  fetchUpdate();
   startPad();
 }

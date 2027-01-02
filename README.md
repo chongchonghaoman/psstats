@@ -38,9 +38,9 @@
 
 ---
 
-## v0.3.5 · 离线计时与智能保存
+## v0.3.5 · 可选自动更新与离线计时
 
-[下载 PS5 ELF（v0.3.5）](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/psstats-connect.elf) · [更新说明与校验文件](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5) · [仓库内的 ELF](./server/downloads/psstats-connect.elf) · [构建与验证](./tv_app/BUILD.md)
+[下载完整安装包（含签名清单）](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/PSStats-v0.3.5.zip) · [下载 PS5 ELF（v0.3.5）](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/psstats-connect.elf) · [更新说明与校验文件](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5) · [仓库内的 ELF](./server/downloads/psstats-connect.elf) · [构建与验证](./tv_app/BUILD.md)
 
 系统没有提供游戏时长时，保持 PSStats Connect 运行即可记录已确认的前台游玩时间。断网时数据保存在主机上，重连后自动同步。系统计时正常的游戏仍优先使用原生数据。
 
@@ -48,7 +48,9 @@
 - **减少写入。** 独立计时默认每 10 秒在后台保存一次。进入菜单、切换或退出游戏时提前保存。大型记录文件优先写入有变化的部分。
 - **保留最后一段。** 正常退出会等待保存完成。突然断电可能丢失尚未写入的时间，存储较慢时保存间隔会延长。
 
-升级时先停止旧版，**只替换 `psstats-connect.elf`，保留整个 `/data/ps5stats/` 目录**。使用原 PS5 本机用户与 PSStats 账号即可沿用配对和计时记录。
+**构建 30501** 新增自动更新。早期 v0.3.5 也需先手动升级一次。停止旧版，备份 ELF，保留整个 `/data/ps5stats/` 目录。原本从 `/data/ps5_autoloader/psstats-connect.elf` 运行的玩家，请将 ZIP 内的 ELF 和 `psstats-connect.elf.manifest` 一起放入原目录，保持原名。自动更新默认关闭，需在主机的「账号与云同步 → 更新设置」中确认开启。U 盘、电脑发送、管理器导入和其他路径请选择「关闭」或「仅提醒」，继续手动升级。
+
+连续运行时每天检查一次，游戏计时期间暂停请求下一段。签名和文件摘要检查通过后保留旧版，下次正常启动生效。手动恢复方法见 ZIP 内的使用说明。
 
 ### [v0.3.4 更新记录](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.4)
 

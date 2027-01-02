@@ -62,6 +62,8 @@ C
     -I"$TV_DIR/src" -I"$TMP_DIR" -I"$REPO_DIR/payload/src" \
     -I"$REPO_DIR/survey/external/bearssl/inc" -I"$REPO_DIR/survey/external/sqlite" -I"$REPO_DIR/companion/vendor/cjson" \
     "$TV_DIR/src/main.c" \
+    "$TV_DIR/src/update.c" "$TV_DIR/src/update_install.c" \
+    "$TV_DIR/src/update_fetch.c" "$TV_DIR/src/update_manifest.c" \
     "$TV_DIR/src/tv_common.c" \
     "$TV_DIR/src/tv_db.c" \
     "$TV_DIR/src/collector.c" \

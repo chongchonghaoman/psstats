@@ -94,3 +94,31 @@
   color: var(--blue);
   font-size: clamp(15px, 1.2vw, 24px);
 }
+.update-panel {
+  max-width: 920px;
+  margin-top: 12px;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #171b20;
+}
+.update-panel h2 {
+  margin: 0 0 .35em;
+  font-size: clamp(20px, 1.7vw, 30px);
+}
+.update-status {
+  color: var(--muted);
+  font-size: clamp(16px, 1.2vw, 23px);
+  margin: .3em 0 .35em;
+}
+.update-panel small {
+  display: block;
+  line-height: 1.45;
+  max-width: 760px;
+}
+.update-panel .sync-actions { margin-top: 16px; }
+.update-confirm { margin: 16px 0 0; color: var(--blue); line-height: 1.5; }
+.update-panel button[disabled] {
+  opacity: .45;
+  cursor: default;
+}

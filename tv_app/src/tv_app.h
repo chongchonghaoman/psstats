@@ -8,6 +8,7 @@
 #include <time.h>
 
 #define PSSTATS_TV_VERSION      "0.3.5"
+#define PSSTATS_TV_BUILD        30501
 #define PSSTATS_TV_PORT         7788
 #define TV_MAX_LIBRARY          500
 #define PSSTATS_TILE_ID         "PSST00001"

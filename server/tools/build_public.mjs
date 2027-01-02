@@ -16,6 +16,20 @@ const assets = ["index.html", "about.html", "privacy.html", "terms.html", "publi
 await mkdir("public", {recursive: true});
 for (const asset of assets) await cp(asset, "public/" + asset, {recursive: true});
 
+// Publish the release pair only. Never copy the signing workspace or a directory of fixtures.
+const clientFile = "downloads/psstats-connect.elf";
+const receipt = await readFile(clientFile + ".manifest", "utf8");
+const buildId = /^build=([1-9][0-9]{0,9})$/m.exec(receipt)?.[1];
+const digestHex = createHash("sha256").update(await readFile(clientFile)).digest("hex");
+if (!buildId || !receipt.startsWith("PSStats-Connect\n") || !receipt.includes("\nsha256=" + digestHex + "\n")) {
+  throw new Error("Mismatched PSStats Connect release files");
+}
+const channel = "public/updates/psstats-connect/";
+await mkdir(channel + buildId, {recursive: true});
+await cp(clientFile, channel + buildId + "/psstats-connect.elf");
+await cp(clientFile + ".manifest", "public/" + clientFile + ".manifest");
+await cp(clientFile + ".manifest", channel + "stable.manifest");
+
 // Keep the original public URLs revalidatable for clients upgrading from older workers.
 // Current pages use one immutable namespace for modules and their relative dependencies.
 const files = new Map();

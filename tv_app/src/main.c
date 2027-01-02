@@ -3,6 +3,7 @@
 #include "common.h"
 #include "httpd.h"
 #include "play_clock.h"
+#include "update.h"
 #include "tile.h"
 #include "tv_app.h"
 
@@ -113,7 +114,8 @@ int main(void) {
     int initial_games = g_rt.snap.library_count;
     pthread_mutex_unlock(&g_rt.mu);
 
-    pthread_t http_tid, sync_tid;
+    pthread_t http_tid, sync_tid, update_tid;
+    update_init(&g_rt);
     if (play_clock_start_writer())
         ps5stats_log("clock: background writer unavailable, using inline checkpoints");
     if (start_worker_thread(&http_tid, tv_httpd_thread, &g_rt, 1024u * 1024u) != 0) {
@@ -132,6 +134,11 @@ int main(void) {
         return 1;
     }
 
+    int updater_started=start_worker_thread(&update_tid,update_thread,NULL,512u*1024u)==0;
+    if (!updater_started) {
+        update_shutdown();
+        ps5stats_log("update: worker unavailable, continuing without updates");
+    }
     char toast[256];
     snprintf(toast, sizeof(toast),
              "PSStats v%s: %d games ready (http://%s:%d/)",
@@ -154,11 +161,13 @@ int main(void) {
     }
 
     play_clock_run(&g_rt);
+    update_shutdown();
     ps5stats_log("main: play_clock_run returned (stop=%d), joining threads", (int)g_rt.stop_requested);
     pthread_join(http_tid, NULL);
     cloud_sync_shutdown();
     pthread_join(sync_tid, NULL);
     play_clock_close();
+    if (updater_started) pthread_join(update_tid,NULL);
 
     tv_snapshot_free(&g_rt.snap);
 #ifndef HOST_TEST

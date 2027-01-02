@@ -27,6 +27,7 @@ ASSETS_H    := $(BUILD_DIR)/tv_assets.h
 CERT_FILES  := $(wildcard $(CERTS_DIR)/*.pem)
 
 SRCS        := src/main.c src/tv_common.c src/tv_db.c src/collector.c src/trophy_ps4.c src/activity_time.c src/time_fields.c src/play_clock.c src/cloud_sync.c src/cover_sync.c src/cover_image.c src/tile.c src/httpd.c
+SRCS        += src/update.c src/update_install.c src/update_fetch.c src/update_manifest.c
 OBJS        := $(patsubst src/%.c,$(BUILD_DIR)/%.o,$(SRCS))
 OBJS        += $(BUILD_DIR)/net.o $(BUILD_DIR)/config.o $(BUILD_DIR)/json.o $(BUILD_DIR)/cJSON.o
 OBJS        += $(BUILD_DIR)/miniz.o
@@ -47,6 +48,9 @@ LDFLAGS     := -lpthread -lSceSystemService -lSceUserService -lSceAppInstUtil -l
 .PHONY: all clean host-test test
 
 all: $(ELF) $(SHA)
+
+$(BUILD_DIR)/update_manifest.o: src/update_public.h src/update_manifest.h
+$(BUILD_DIR)/update.o $(BUILD_DIR)/update_install.o $(BUILD_DIR)/update_fetch.o: src/update.h src/update_fetch.h src/update_manifest.h
 
 $(OUT_DIR) $(BUILD_DIR):
 	mkdir -p $@
@@ -90,6 +94,11 @@ $(BUILD_DIR)/json.o: $(PAYLOAD_SRC)/json.c | $(BUILD_DIR)
 
 $(BUILD_DIR)/cJSON.o: $(CJSON_DIR)/cJSON.c $(CJSON_DIR)/cJSON.h | $(BUILD_DIR)
 	$(CC) -O2 -w -I$(CJSON_DIR) -c -o $@ $<
+
+# Keep the signature verification path portable across the older target and
+# the lab CPU. Only these objects use scalar code generation. No changes to
+# the standard BearSSL verifier, trust policy, timer, or the rest of TLS.
+$(BUILD_DIR)/bearssl/ec/ec_p256_m31.o $(BUILD_DIR)/bearssl/codec/ccopy.o: BEARSSL_CF += -mno-avx -mno-avx2 -fno-vectorize -fno-slp-vectorize
 
 $(BUILD_DIR)/bearssl/%.o: $(BEARSSL_DIR)/src/%.c
 	mkdir -p $(dir $@)

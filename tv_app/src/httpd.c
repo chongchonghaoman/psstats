@@ -5,6 +5,7 @@
 #include "common.h"
 #include "json.h"
 #include "play_clock.h"
+#include "update.h"
 #include "tv_assets.h"
 
 #include <arpa/inet.h>
@@ -241,7 +242,24 @@ static void handle_api_state(int cfd, tv_runtime_t *rt) {
     jb_free(&jb);
 }
 
-static void handle_client_with_buf(int cfd, tv_runtime_t *rt, int *quit, char *req, size_t req_cap) {
+static int local_update_request(int local, const char *req, int port, int writing) {
+    char expected[64],host[128],origin[128],type[128],transfer[32];
+    if (!local) return 0;
+    snprintf(expected,sizeof(expected),"http://127.0.0.1:%d",port);
+    if (find_header_value(req,"Host",host,sizeof(host)) || strcmp(host,expected+7)) return 0;
+    if (!writing) return 1;
+    return !find_header_value(req,"Origin",origin,sizeof(origin)) && !strcmp(origin,expected) &&
+           !find_header_value(req,"Content-Type",type,sizeof(type)) && !strcasecmp(type,"application/json") &&
+           find_header_value(req,"Transfer-Encoding",transfer,sizeof(transfer))!=0;
+}
+
+static void update_reply(int cfd,int local) {
+    char json[384];
+    int n=update_status(json,sizeof(json),local);
+    if (n>0) send_response(cfd,200,"OK","application/json; charset=utf-8",json,(size_t)n);
+}
+
+static void handle_client_with_buf(int cfd, tv_runtime_t *rt, int *quit, char *req, size_t req_cap, int local) {
     struct timeval io_tv = {.tv_sec = 5, .tv_usec = 0};
     (void)setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &io_tv, sizeof(io_tv));
     (void)setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &io_tv, sizeof(io_tv));
@@ -275,6 +293,8 @@ static void handle_client_with_buf(int cfd, tv_runtime_t *rt, int *quit, char *r
             send_response(cfd, 200, "OK", "application/javascript; charset=utf-8", tv_app_js, tv_app_js_len);
         } else if (strcmp(path, "/icon.png") == 0) {
             send_response(cfd, 200, "OK", "image/png", tv_icon_192_png, tv_icon_192_png_len);
+        } else if (strcmp(path,"/api/update")==0) {
+            update_reply(cfd,local_update_request(local,req,rt->port,0));
         } else if (strcmp(path, "/api/state") == 0) {
             handle_api_state(cfd, rt);
         } else if (strncmp(path, "/api/cover/", 11) == 0) {
@@ -321,7 +341,7 @@ static void handle_client_with_buf(int cfd, tv_runtime_t *rt, int *quit, char *r
             if (up < 0) up = 0;
             int n = snprintf(
                 health, sizeof(health),
-                "{\"app\":\"psstats\",\"stage\":2,\"version\":\"%s\","
+                "{\"app\":\"psstats\",\"stage\":2,\"version\":\"%s\",\"build\":%u,"
                 "\"port\":%d,\"ip\":\"%s\",\"pid\":%ld,\"fw\":\"0x%08x\","
                 "\"games\":%d,\"trophy_games\":%d,\"linked\":%s,"
                 "\"owner\":%u,\"scan\":\"%s\",\"library\":%d,\"unknown_times\":%d,\"last_sync\":%lld,"
@@ -329,7 +349,7 @@ static void handle_client_with_buf(int cfd, tv_runtime_t *rt, int *quit, char *r
                 "\"activity_games\":%d,\"activity_sessions\":%d,"
                 "\"tile_rc\":%d,\"browser_rc\":%d,\"clock_health\":%d,"
                 "\"clock_unsaved\":%s,\"sync_pending\":%s,\"uptime_sec\":%lld}\n",
-                PSSTATS_TV_VERSION, port, ip, pid, fw, games, tgames,
+                PSSTATS_TV_VERSION, (unsigned)PSSTATS_TV_BUILD, port, ip, pid, fw, games, tgames,
                 st.linked ? "true" : "false", st.owner, scan, library, unknown, st.last_sync_at,
                 activity, app_db, log_db, recovered, sessions, trc, brc, clock_health,
                 st.clock_unsaved?"true":"false",st.sync_pending?"true":"false",up);
@@ -378,6 +398,24 @@ static void handle_client_with_buf(int cfd, tv_runtime_t *rt, int *quit, char *r
         if (!check_post_origin(req)) {
             static const char forb[] = "{\"ok\":false,\"error\":\"forbidden\"}\n";
             send_response(cfd, 403, "Forbidden", "application/json; charset=utf-8", forb, sizeof(forb) - 1);
+            return;
+        }
+        if (strcmp(path,"/api/update")==0) {
+            if (!local_update_request(local,req,rt->port,1)) {
+                send_response(cfd,403,"Forbidden","application/json","{}",2);
+                return;
+            }
+            const char *body=end+4;
+            size_t len=total-(size_t)(body-req);
+            const char *choice=NULL;
+            if (size_text[0] && len==strtoul(size_text,NULL,10) && len==strlen(body)) {
+                if (!strcmp(body,"{\"mode\":\"auto\"}")) choice="auto";
+                if (!strcmp(body,"{\"mode\":\"notify\"}")) choice="notify";
+                if (!strcmp(body,"{\"mode\":\"off\"}")) choice="off";
+            }
+            if (!choice) send_response(cfd,400,"Bad Request","application/json","{}",2);
+            else if (update_mode(choice)) send_response(cfd,503,"Unavailable","application/json","{}",2);
+            else update_reply(cfd,1);
             return;
         }
         char generation[16] = {0};
@@ -445,11 +483,11 @@ static void handle_client_with_buf(int cfd, tv_runtime_t *rt, int *quit, char *r
     send_response(cfd, 405, "Method Not Allowed", "text/plain; charset=utf-8", ma, sizeof(ma) - 1);
 }
 
-static void handle_client(int cfd, tv_runtime_t *rt, int *quit) {
+static void handle_client(int cfd, tv_runtime_t *rt, int *quit, int local) {
     enum { HTTP_REQ_CAP = 4096 };
     char *req = (char *)malloc(HTTP_REQ_CAP);
     if (!req) return;
-    handle_client_with_buf(cfd, rt, quit, req, HTTP_REQ_CAP);
+    handle_client_with_buf(cfd, rt, quit, req, HTTP_REQ_CAP,local);
     free(req);
 }
 
@@ -518,7 +556,8 @@ void *tv_httpd_thread(void *arg) {
             break;
         }
         transient_logged = 0;
-        handle_client(cfd, rt, &quit);
+        int local=plen==sizeof(peer) && peer.sin_family==AF_INET && peer.sin_addr.s_addr==htonl(INADDR_LOOPBACK);
+        handle_client(cfd, rt, &quit,local);
         close(cfd);
     }
 
