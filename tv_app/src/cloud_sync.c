@@ -43,6 +43,7 @@ typedef struct sync_ctx {
 
     int sync_requested;
     int has_synced_sha;
+    unsigned failed_merges;
     int covers_synced;
     uint8_t last_synced_sha[32];
     uint8_t fields_digest[32];
@@ -211,6 +212,7 @@ static void reset_owner_locked(const char *uid) {
     memset(g_sync.token, 0, sizeof(g_sync.token));
     g_sync.pairing_active = 0;
     g_sync.last_report[0] = '\0';
+    g_sync.failed_merges=0;
     g_sync.has_fields = 0;
     g_sync.has_synced_sha = 0;
     g_sync.covers_synced = 0;
@@ -431,6 +433,11 @@ void cloud_sync_lock_state(cloud_sync_status_t *out) {
     else snprintf(out->state, sizeof(out->state), "unpaired");
 
     out->linked = g_sync.linked;
+    const tv_snapshot_t *snap=&g_sync.rt->snap;
+    uint64_t current=play_clock_revision(&out->clock_unsaved);
+    out->sync_pending=g_sync.linked && snap->library_count>0 &&
+        (!g_sync.has_synced_sha || current!=snap->timer_revision ||
+         memcmp(snap->sha256,g_sync.last_synced_sha,32)!=0);
     if (g_sync.pairing_active) {
         snprintf(out->code, sizeof(out->code), "%s", g_sync.user_code);
         out->expires_in = (int)(g_sync.pair_expires_at - now);
@@ -620,6 +627,7 @@ static void perform_sync_step(unsigned owner, int mode) {
     char report[REPORT_CAP] = {0};
     int send_held = 0, report_changed = 0;
     int choosing=g_sync.sending_choice;
+    char timer_header[96];
 
     pthread_mutex_lock(&rt->mu);
     int matching = !strcmp(rt->snap.uid_hex, g_sync.uid_hex) && rt->snap.profile_json && rt->snap.profile_len;
@@ -628,6 +636,9 @@ static void perform_sync_step(unsigned owner, int mode) {
     report_changed = report_len && strcmp(report, g_sync.last_report);
     send_held = held && report_len && (!g_sync.last_report_held || report_changed);
     if (matching && !held && report_len) {
+        snprintf(timer_header,sizeof(timer_header),"1,%d,%d,%d,%d,%lld",
+                 play_clock_health(),rt->snap.timer_clock,rt->snap.timer_log,
+                 rt->snap.timer_native,(long long)rt->snap.timer_seconds);
         // Append only to the outgoing copy. The TV profile and its local
         // state endpoint never gain a copy of the private support report.
         const char *clock = rt->snap.clock_json ? rt->snap.clock_json : "{}";
@@ -644,6 +655,15 @@ static void perform_sync_step(unsigned owner, int mode) {
         if (payload) {
             memcpy(payload, rt->snap.profile_json, rt->snap.profile_len + 1);
             payload_len = rt->snap.profile_len;
+            /* Older servers key sessions by both endpoints. Replacing a
+               growing end time would create a second session at every scan.
+               Daily and cumulative seconds are already safe to send live. */
+            size_t pos=rt->snap.live_offset, len=rt->snap.live_len;
+            if (len && pos<payload_len && len<payload_len-pos) {
+                if (payload[pos]=='{' && payload[pos+len]==',') ++len;
+                memmove(payload+pos,payload+pos+len,payload_len-pos-len+1);
+                payload_len-=len;
+            }
             snprintf(payload + payload_len - 1,extra+2,"%s%s%s%s%s%s%s}",key,clock,up_key,up,decision,diag,report);
             payload_len += extra;
             memcpy(sha, rt->snap.sha256, 32);
@@ -673,7 +693,8 @@ static void perform_sync_step(unsigned owner, int mode) {
         int status = -1;
         char err[160] = {0};
         /* Never fall back to /sync. An older server replaces the entire library. */
-        int rc = post_json("/api/device/merge", token, payload, payload_len, &reply, &status, err);
+        const net_header_t headers[]={{"Content-Type","application/json"},{"X-PSStats-Timer",timer_header}};
+        int rc = post_request("/api/device/merge",token,headers,2,payload,payload_len,20,&reply,&status,err);
 
         pthread_mutex_lock(&g_sync.mu);
         if (!current_locked(owner) || !g_sync.linked || strcmp(g_sync.token, token)) {
@@ -689,6 +710,7 @@ static void perform_sync_step(unsigned owner, int mode) {
             snprintf(g_sync.last_report, REPORT_CAP, "%s", report);
             g_sync.last_report_held = 0;
             g_sync.has_synced_sha = 1;
+            g_sync.failed_merges=0;
             g_sync.covers_synced = 0;
             g_sync.last_sync_at = (long long)net_adjusted_time();
             g_sync.last_sync_games = games_cnt;
@@ -717,7 +739,10 @@ static void perform_sync_step(unsigned owner, int mode) {
             snprintf(g_sync.last_error, sizeof(g_sync.last_error), "%s",
                      srv_err ? srv_err : (err[0] ? err : "同步失败"));
             if (status <= 0 || status == 409 || status == 429 || status >= 500) {
-                time_t retry_in = (time_t)(SYNC_INTERVAL_SEC < 20 ? SYNC_INTERVAL_SEC : 20);
+                unsigned delay=20u<<g_sync.failed_merges;
+                if (g_sync.failed_merges<4) ++g_sync.failed_merges;
+                if (delay>300u) delay=300u;
+                time_t retry_in = (time_t)(SYNC_INTERVAL_SEC < delay ? SYNC_INTERVAL_SEC : delay);
                 time_t soon = time(NULL) + retry_in;
                 if (soon < g_sync.next_auto_sync_at || g_sync.next_auto_sync_at == 0) {
                     g_sync.next_auto_sync_at = soon;

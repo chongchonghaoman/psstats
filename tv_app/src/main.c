@@ -114,8 +114,11 @@ int main(void) {
     pthread_mutex_unlock(&g_rt.mu);
 
     pthread_t http_tid, sync_tid;
+    if (play_clock_start_writer())
+        ps5stats_log("clock: background writer unavailable, using inline checkpoints");
     if (start_worker_thread(&http_tid, tv_httpd_thread, &g_rt, 1024u * 1024u) != 0) {
         ps5stats_log("fatal: failed to start httpd thread (errno=%d)", errno);
+        play_clock_close();
         close(listen_fd);
         tv_snapshot_free(&g_rt.snap);
         return 1;
@@ -124,6 +127,7 @@ int main(void) {
         ps5stats_log("fatal: failed to start cloud_sync thread (errno=%d)", errno);
         g_rt.stop_requested = 1;
         pthread_join(http_tid, NULL);
+        play_clock_close();
         tv_snapshot_free(&g_rt.snap);
         return 1;
     }

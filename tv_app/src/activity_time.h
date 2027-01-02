@@ -17,7 +17,11 @@ typedef struct {
     int clock_sessions;
     int clock_ready;
     int use_clock; /* The verified native counter is missing or stalled. */
+    int saved_history;
     int64_t seconds;
+    /* Greatest trustworthy end timestamp among adopted system-log sessions.
+       Zero means no log session; -1 means a usable session lacked a safe time. */
+    int64_t latest_log_end_ms;
     int64_t by_source[ACT_SOURCES];
     int sessions;
 } activity_title_t;
@@ -48,5 +52,11 @@ const char *activity_read_all(const char *immutable_uri, uint32_t uid,
                               activity_title_t *titles, size_t recover_count,
                               size_t total_count, activity_history_t *histories);
 void activity_history_free(activity_history_t *histories, size_t count);
+
+/* Merge locally persisted foreground spans into the already-read log history.
+   Spans are consumed in observation order; overlapping/replayed time is added
+   once, and invalid dates never create fabricated daily buckets. */
+void activity_merge_clock(activity_history_t *h, const activity_session_rec_t *spans,
+                          size_t count);
 
 #endif

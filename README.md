@@ -21,7 +21,7 @@
 
 <p>
   <a href="https://ps.metrolabs.mobi"><img src="https://img.shields.io/badge/PWA-ps.metrolabs.mobi-0A84FF?style=flat-square" alt="Live PWA"></a>
-  <a href="https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.4"><img src="https://img.shields.io/badge/PS5_ELF-v0.3.4-1C2430?style=flat-square" alt="PS5 ELF v0.3.4"></a>
+  <a href="https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5"><img src="https://img.shields.io/badge/PS5_ELF-v0.3.5-1C2430?style=flat-square" alt="PS5 ELF v0.3.5"></a>
   <img src="https://img.shields.io/badge/Themes-Light_%C2%B7_Dark_%C2%B7_PS_App-334155?style=flat-square" alt="3 Themes">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License"></a>
 </p>
@@ -38,11 +38,19 @@
 
 ---
 
-## v0.3.4
+## v0.3.5 · 离线计时与智能保存
 
-[下载 PS5 ELF (v0.3.4)](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.4/psstats-connect.elf) · [发布包与校验文件](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.4) · [仓库同步文件](./server/downloads/psstats-connect.elf)
+[下载 PS5 ELF（v0.3.5）](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/psstats-connect.elf) · [更新说明与校验文件](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5) · [仓库内的 ELF](./server/downloads/psstats-connect.elf) · [构建与验证](./tv_app/BUILD.md)
+
+系统没有提供游戏时长时，保持 PSStats Connect 运行即可记录已确认的前台游玩时间。断网时数据保存在主机上，重连后自动同步。系统计时正常的游戏仍优先使用原生数据。
+
+- **避免重复计时。** 系统时长追平、游戏日志晚到或上传重试时，会检查已有记录。无法确认当前用户、游戏或前台状态时暂停计时。仅凭奖杯无法还原过去的游玩时长。
+- **减少写入。** 独立计时默认每 10 秒在后台保存一次。进入菜单、切换或退出游戏时提前保存。大型记录文件优先写入有变化的部分。
+- **保留最后一段。** 正常退出会等待保存完成。突然断电可能丢失尚未写入的时间，存储较慢时保存间隔会延长。
 
 升级时先停止旧版，**只替换 `psstats-connect.elf`，保留整个 `/data/ps5stats/` 目录**。使用原 PS5 本机用户与 PSStats 账号即可沿用配对和计时记录。
+
+### [v0.3.4 更新记录](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.4)
 
 - **奖杯识别**支持两种 `TROPHY.UCP` 文件头，也能读取内嵌的本地化游戏名。缺少明确绑定时，只有游戏和奖杯组的名称一一对应才会自动关联。同名版本会单独保留。
 - **封面补全**优先使用游戏自带封面。缺失时读取奖杯包中的默认或本地化封面。重新扫描后，电视端和下一次同步会使用新的绑定关系。
@@ -85,7 +93,7 @@
 ### 1. 三种连接方式
 
 1. **PS5 电视端扫码配对（推荐）**
-   - 在 PS5 上运行 `psstats-connect.elf`。官网「连接与导入」、仓库 `server/downloads/` 与上方的 GitHub Release 均提供同一份 `v0.3.4` 安装包。
+   - 在 PS5 上运行 `psstats-connect.elf`，确认电视端显示 v0.3.5。官网、仓库 `server/downloads/` 和上方 GitHub Release 提供同一份文件。
    - 电视屏幕展示 `https://ps.metrolabs.mobi/#/connect/<CODE>` 二维码与 8 位短码（有效期 `10` 分钟）。
    - 手机登录后扫码或输入短码并点击「确认连接这台 PS5」，主机随即将游戏时长、奖杯记录与缺失封面同步至你的账号。
 
@@ -187,11 +195,11 @@ node tools/build_public.mjs
 # 运行主机端单元测试
 make -C tv_app host-test
 
-# 交叉编译 PS5 ELF（输出 out/psstats-v0.3.4.elf 与 .sha256）
+# 交叉编译 PS5 ELF（输出 out/psstats-v0.3.5.elf 与 .sha256）
 make -C tv_app
 
 # 构建完成后校验产物
-(cd tv_app && sha256sum -c ../out/psstats-v0.3.4.elf.sha256)
+(cd tv_app && sha256sum -c ../out/psstats-v0.3.5.elf.sha256)
 ```
 
 </details>

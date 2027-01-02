@@ -4,6 +4,7 @@
 #include "collector.h"
 #include "common.h"
 #include "json.h"
+#include "play_clock.h"
 #include "tv_assets.h"
 
 #include <arpa/inet.h>
@@ -310,6 +311,7 @@ static void handle_client_with_buf(int cfd, tv_runtime_t *rt, int *quit, char *r
             int library = rt->snap.library_count, unknown = rt->snap.unknown_times;
             int port = rt->port, games = rt->snap.games_count, tgames = rt->snap.trophy_games_count;
             int trc = rt->tile_rc, brc = rt->browser_rc;
+            int clock_health = play_clock_health();
             long pid = rt->pid;
             uint32_t fw = rt->fw_version;
             long long up = (long long)(time(NULL) - rt->started_at);
@@ -325,10 +327,12 @@ static void handle_client_with_buf(int cfd, tv_runtime_t *rt, int *quit, char *r
                 "\"owner\":%u,\"scan\":\"%s\",\"library\":%d,\"unknown_times\":%d,\"last_sync\":%lld,"
                 "\"activity\":\"%s\",\"app_db\":\"%s\",\"log_db\":\"%s\","
                 "\"activity_games\":%d,\"activity_sessions\":%d,"
-                "\"tile_rc\":%d,\"browser_rc\":%d,\"uptime_sec\":%lld}\n",
+                "\"tile_rc\":%d,\"browser_rc\":%d,\"clock_health\":%d,"
+                "\"clock_unsaved\":%s,\"sync_pending\":%s,\"uptime_sec\":%lld}\n",
                 PSSTATS_TV_VERSION, port, ip, pid, fw, games, tgames,
                 st.linked ? "true" : "false", st.owner, scan, library, unknown, st.last_sync_at,
-                activity, app_db, log_db, recovered, sessions, trc, brc, up);
+                activity, app_db, log_db, recovered, sessions, trc, brc, clock_health,
+                st.clock_unsaved?"true":"false",st.sync_pending?"true":"false",up);
             if (n > 0 && (size_t)n < sizeof(health)) {
                 send_response(cfd, 200, "OK", "application/json; charset=utf-8", health, (size_t)n);
             }

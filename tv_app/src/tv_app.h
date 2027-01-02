@@ -7,7 +7,7 @@
 #include <stdint.h>
 #include <time.h>
 
-#define PSSTATS_TV_VERSION      "0.3.4"
+#define PSSTATS_TV_VERSION      "0.3.5"
 #define PSSTATS_TV_PORT         7788
 #define TV_MAX_LIBRARY          500
 #define PSSTATS_TILE_ID         "PSST00001"
@@ -27,6 +27,7 @@ typedef struct tv_snapshot {
     char *clock_json; /* Cumulative per-title samples, only for authenticated merge. */
     char *upgrade_json; /* Frozen pre-upgrade counters, scoped to a registered account. */
     size_t profile_len;
+    size_t live_offset, live_len;
     char *artwork_json;
     size_t artwork_len;
     tv_cover_binding_t *cover_bindings;
@@ -44,6 +45,9 @@ typedef struct tv_snapshot {
     char date_sources[TV_MAX_LIBRARY + 1];
     int unknown_times;
     int activity_games;
+    int timer_native, timer_clock, timer_log;
+    int64_t timer_seconds;
+    uint64_t timer_revision;
     int activity_sessions;
     const char *activity_status;
     const char *scan_status; /* Static diagnostic code, no player identifiers. */

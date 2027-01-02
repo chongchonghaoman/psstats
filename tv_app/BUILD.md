@@ -8,7 +8,7 @@
 
 ## Build inputs
 
-Use Linux or WSL with Git, a C compiler, Python 3, Make and the [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk). The v0.3.3 release used SDK v0.50. The v0.3.4 build pins SDK commit `dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0`, which adds support for firmware 14.23, 14.40 and 14.42. Compatibility on individual consoles still needs testing.
+Use Linux or WSL with Git, a C compiler, Python 3, Make and the [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk). The v0.3.3 release used SDK v0.50. The v0.3.5 build pins SDK commit `dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0`, which adds support for firmware 14.23, 14.40 and 14.42. Compatibility on individual consoles still needs testing.
 
 Run `bash tools/setup_toolchain.sh` followed by `. ~/.local/share/psstats/env.sh`. Each SDK revision lives under `~/.local/share/psstats/sdk/`. Existing SDK installations and `~/ps5stats-env.sh` are left untouched. Use a clean build directory when switching SDKs. Extract the following dependencies under the repository root, removing any versioned parent directory.
 
@@ -27,7 +27,7 @@ Run from the repository root. Host tests use synthetic fixtures and local server
 ```sh
 sh tv_app/tests/host_test.sh
 make -C tv_app all
-(cd tv_app && sha256sum -c ../out/psstats-v0.3.4.elf.sha256)
+(cd tv_app && sha256sum -c ../out/psstats-v0.3.5.elf.sha256)
 ```
 
 To run the cover round trip, keep the host executable from the first step by running that step with `TV_HOST_OUTPUT` set.
@@ -41,4 +41,19 @@ node tv_app/tests/cover_roundtrip.mjs "$PWD/tv_app/build/tv-host"
 
 The cover test uploads a localized icon to a local instance of the repository handlers using an in-memory store. If the server supports single uploads only, the batch and retry tests use a local protocol fixture. Use `--compat` to test single uploads separately.
 
-The website, `server/downloads/` and the GitHub `v0.3.4` release share one ELF. Building from `tv_app/` writes `out/psstats-v0.3.4.elf`.
+The website, [GitHub release](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5) and `server/downloads/psstats-connect.elf` share one ELF. The default build writes `out/psstats-v0.3.5.elf`. Debug paths, compiler flags and the SDK affect binary checksums.
+
+To reproduce the release layout, use a clean checkout and the pinned toolchain with these debug path mappings. The checksum on the release page applies to the downloaded ELF.
+
+```sh
+make -C tv_app BUILD_DIR=build-smart OUT_DIR=../out-smart \
+  CC="$PS5_PAYLOAD_SDK/bin/prospero-clang -ffile-prefix-map=$PWD=. -ffile-prefix-map=$HOME=toolchain -fdebug-compilation-dir=tv_app" all
+cmp out-smart/psstats-v0.3.5.elf server/downloads/psstats-connect.elf
+```
+
+Run the offline fixtures from the repository root with the host executable retained above. They require the server packages and use loopback and an in-memory account store.
+
+```sh
+python3 -B tv_app/tests/offline_clock.py tv_app/build/tv-host tv_app/build/flows.json
+node server/test/offline_clock_replay.mjs "$PWD" tv_app/build/flows.json --check-gaps
+```

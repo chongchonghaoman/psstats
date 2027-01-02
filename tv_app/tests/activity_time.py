@@ -49,6 +49,13 @@ def files():
     return {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
             for directory in (app_db.parent, log_db.parent) for p in directory.iterdir()}
 
+def fresh_player(uid):
+    # Only discard fixtures for an inactive user in this temporary test root.
+    # The reader tests below intentionally exercise a brand new library.
+    assert (root / "foreground-user").read_text()!=f"{uid:08x}"
+    for saved in (root/"data/ps5stats").glob(f"playclock-{uid:08x}-*.v4"):
+        saved.unlink()
+
 
 def check(uid, expected, sessions, status="ok"):
     select(uid)
@@ -150,9 +157,11 @@ with tempfile.TemporaryDirectory() as folder:
             event("idle", [B], kind="Start"), event("idle", [B], fgTime=[0]),
         ])
         check(A, {NATIVE: 7200, GAME: 1370, ZERO: 10}, 5)
+        fresh_player(B)
         check(B, {GAME: None, OTHER: None}, 0, "no_matches")
         print("PASS start/end, crash RTC, lossless adjacent 17-digit IDs, unpaired and idle sessions")
 
+        fresh_player(A)
         install([event("one", [A], totalFgTime=42)])
         with sqlite3.connect(log_db) as db:
             db.execute("ALTER TABLE tbl_log RENAME TO old")
@@ -163,6 +172,8 @@ with tempfile.TemporaryDirectory() as folder:
         log_db.unlink()
         install([event("with-valid", [A], totalFgTime=41)] * 30001)
         check(A, {**original, GAME:41}, 1)
+        check(B, {GAME: None, OTHER: None}, 0, "no_matches")
+        fresh_player(A)
         install([event("unique-"+str(i),[A],totalFgTime=1) for i in range(30001)])
         check(A, original, 0, "limited")
         print("PASS 30001 repeated rows counted once. Unknown UID, corruption and distinct-session overflow fail closed.")

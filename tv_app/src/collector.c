@@ -864,6 +864,7 @@ typedef struct collected_game {
     int has_cover;
     trophy_set_t trophies;
     activity_history_t history;
+    activity_session_rec_t live;
 } collected_game_t;
 
 typedef struct {
@@ -1022,11 +1023,28 @@ static void recover_activity_times(collected_game_t *games, tv_snapshot_t *out,
     const char *act_status = (!separate && count && log_host) ?
         activity_read_all(log_host, uid, targets, (size_t)log_count, (size_t)count, histories) : "not_needed";
     const char *status = !separate && log_count ? act_status : "not_needed";
+    out->timer_revision=play_clock_revision(NULL);
+    play_clock_reconcile_all(uid,targets,count,histories);
+    activity_session_rec_t *spans=calloc(1024,sizeof(*spans));
     for (int i = 0; i < count; i++) {
-        games[order[i]].history = histories[i];
+        collected_game_t *g=&games[order[i]];
+        const activity_title_t *t=&targets[i];
+        /* Leave a working native title's calendar and last-played date alone. */
+        if (spans && t->saved_history) {
+            size_t n=play_clock_history(uid,t,spans,1024,&g->live);
+            activity_merge_clock(&histories[i],spans,n);
+            if (n && histories[i].n_sessions && (t->foreground_ms>=1000 || !t->seconds)) {
+                time_t end=(time_t)(histories[i].sessions[0].end_ms/1000);
+                struct tm tm;
+                char iso[32];
+                if (gmtime_r(&end,&tm) && strftime(iso,sizeof(iso),"%Y-%m-%dT%H:%M:%S.000Z",&tm) &&
+                    strcmp(iso,g->last_played)>0) strcpy(g->last_played,iso);
+            }
+        }
+        g->history=histories[i];
     }
+    free(spans);
     free(histories);
-    play_clock_reconcile(uid,targets,count);
     char stream[65];
     int established=0;
     json_buf_t upgrade={0};
@@ -1064,9 +1082,15 @@ static void recover_activity_times(collected_game_t *games, tv_snapshot_t *out,
     for (int i = 0; i < out->library_count; i++) {
         collected_game_t *game = &games[order[i]];
         const activity_title_t *t = &targets[i];
-        if (game->playtime_sec > 0 && !t->use_clock) continue;
+        out->timer_seconds+=t->foreground_ms/1000;
         int64_t estimate = t->seconds > t->clock_seconds ? t->seconds : t->clock_seconds;
+        if (game->playtime_sec > 0 && (!t->use_clock || estimate<=game->playtime_sec)) {
+            ++out->timer_native;
+            continue;
+        }
         if (estimate <= 0 || estimate <= game->playtime_sec || estimate > 1000000000) continue;
+        if (t->foreground_ms>=1000) ++out->timer_clock;
+        else ++out->timer_log;
         if (game->playtime_sec < 0) --out->unknown_times;
         game->playtime_sec = estimate;
         game->estimated = 1;
@@ -1334,6 +1358,7 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
     size_t player_data_start = 0;
     int encoded = 0;
     for (int detail_mode = 2; detail_mode >= 0; detail_mode--) {
+        out->live_offset=out->live_len=0;
         int include_details = (detail_mode == 2);
         size_t max_days = detail_mode == 2 ? 400u : (detail_mode == 1 ? 180u : 90u);
         size_t max_sess = detail_mode == 2 ? 250u : (detail_mode == 1 ? 50u : 0u);
@@ -1407,6 +1432,7 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
                     int ems = (int)(sr->end_ms % 1000LL);
                     if (sms < 0) sms = 0;
                     if (ems < 0) ems = 0;
+                    size_t begin=prof.len;
                     if (!first_s) jb_putc(&prof, ',');
                     first_s = 0;
                     jb_printf(&prof,
@@ -1414,6 +1440,13 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
                         "\"end\":\"%s.%03dZ\","
                         "\"durationSec\":%d}",
                         s_base, sms, e_base, ems, sr->duration_sec);
+                    /* Only the open tail can grow. Keep it on the local TV,
+                       but send a session to the cloud only once it closes. */
+                    if (g->live.end_ms && sr->end_ms==g->live.end_ms &&
+                        sr->start_ms>=g->live.start_ms) {
+                        out->live_offset=begin;
+                        out->live_len=prof.len-begin;
+                    }
                 }
                 jb_putc(&prof, ']');
             }
@@ -1474,6 +1507,7 @@ int collector_collect_profile(tv_snapshot_t *out, uint32_t fw) {
     br_sha256_context hctx;
     br_sha256_init(&hctx);
     br_sha256_update(&hctx, out->profile_json + player_data_start, out->profile_len - player_data_start);
+    br_sha256_update(&hctx,&out->live_len,sizeof(out->live_len));
     if (out->clock_json) br_sha256_update(&hctx,out->clock_json,strlen(out->clock_json));
     if (out->upgrade_json) br_sha256_update(&hctx,out->upgrade_json,strlen(out->upgrade_json));
     br_sha256_out(&hctx, out->sha256);

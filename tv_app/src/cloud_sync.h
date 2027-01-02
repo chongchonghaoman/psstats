@@ -7,6 +7,7 @@ typedef struct cloud_sync_status {
     unsigned owner;
     char state[16];     /* "unpaired", "pairing", "linked" */
     int linked;
+    int sync_pending, clock_unsaved;
     char code[16];
     int expires_in;
     long long last_sync_at;

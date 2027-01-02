@@ -32,6 +32,7 @@ typedef struct {
     int personal;
     int source;
     int64_t date_ms;
+    int precise_date;
 } activity_event_t;
 
 static int expired(void *ctx) {
@@ -79,7 +80,8 @@ static int prepare_events(sqlite3 *db, const char *slot[4], uint32_t uid, sqlite
         "json_extract(log,'$.fgTime[0]'),json_extract(log,'$.fgTime[1]'),"
         "json_extract(log,'$.fgTime[2]'),json_extract(log,'$.fgTime[3]'),"
         "json_extract(log,'$.totalFgTime'),json_extract(log,'$.fgTime'),"
-        "json_type(log,'$.appSessionId') "
+        "json_type(log,'$.appSessionId'),"
+        "typeof(created_date) IN ('integer','real') OR instr(created_date,':')>0 "
         "FROM tbl_log WHERE " SESSION_FILTER
         "AND CAST(?1 AS INTEGER) IN (%s,%s,%s,%s) "
         "AND " VALID_LOG,
@@ -152,6 +154,7 @@ static int read_event(sqlite3_stmt *row, uint32_t uid, activity_title_t *titles,
                   !strcmp(kind, "ApplicationSessionEnd") ? 3 :
                   !strcmp(kind, "ApplicationSessionEndBi") ? 2 : 1;
     event->date_ms = sqlite3_column_int64(row, 1);
+    event->precise_date = sqlite3_column_int(row,18);
     event->foreground = -1;
     event->personal = 0;
     if (!event->type) return 1;
@@ -184,7 +187,7 @@ static int read_event(sqlite3_stmt *row, uint32_t uid, activity_title_t *titles,
    sources per player and session until the cross-user check is finished. */
 typedef struct {
     char id[129];
-    int title, priority, multi, personal, total, source;
+    int title, priority, multi, personal, total, source, precise_end;
     int64_t start, end;
 } session_t;
 typedef struct {
@@ -267,6 +270,7 @@ static void accumulate(session_t *s, const activity_event_t *e) {
     if (e->type > s->priority || (e->type == s->priority && e->date_ms > s->end)) {
         s->priority = e->type;
         s->end = e->date_ms;
+        s->precise_end=e->precise_date;
     }
     int *best = e->personal ? &s->personal : &s->total;
     if (e->foreground > *best) {
@@ -389,6 +393,86 @@ static void record_session_history(activity_history_t *h, const session_t *s, in
     }
 }
 
+static void add_clock_segment(activity_history_t *h, int64_t start_ms, int64_t end_ms,
+                              int seconds) {
+    if (!h || seconds <= 0) return;
+    if (seconds > MAX_SESSION_SECONDS) seconds = MAX_SESSION_SECONDS;
+    add_history_session(h, start_ms, end_ms, seconds);
+    /* A local span with an unusable wall clock is still useful as a total, but
+       must not be assigned to an invented calendar date. */
+    if (start_ms < MIN_HISTORY_MS || end_ms < start_ms || end_ms > MAX_HISTORY_MS) return;
+    int64_t span = end_ms - start_ms;
+    if (span <= 0) return;
+    int64_t cursor = start_ms;
+    int remaining = seconds;
+    int steps = 0;
+    while (cursor < end_ms && remaining > 0 && steps++ < 4) {
+        int64_t shifted = cursor + SHANGHAI_OFFSET_MS;
+        int64_t day_idx = shifted >= 0 ? shifted / DAY_MS : -((-shifted + DAY_MS - 1) / DAY_MS);
+        int64_t day_start = day_idx * DAY_MS - SHANGHAI_OFFSET_MS;
+        int64_t next_day = day_start + DAY_MS;
+        int64_t seg_end = end_ms < next_day ? end_ms : next_day;
+        int seg = seg_end >= end_ms ? remaining : (int)(((int64_t)seconds * (seg_end-cursor) + span/2) / span);
+        if (seg < 0) seg = 0;
+        if (seg > remaining) seg = remaining;
+        if (seg) {
+            char date[11];
+            format_shanghai_day(day_start, date);
+            add_history_day(h, date, seg);
+        }
+        remaining -= seg;
+        cursor = next_day;
+    }
+}
+
+void activity_merge_clock(activity_history_t *h, const activity_session_rec_t *spans,
+                          size_t count) {
+    if (!h || !spans) return;
+    for (size_t i = 0; i < count; ++i) {
+        const activity_session_rec_t *in = &spans[i];
+        if (in->duration_sec <= 0) continue;
+        int sec = in->duration_sec > MAX_SESSION_SECONDS ? MAX_SESSION_SECONDS : in->duration_sec;
+        int64_t a = in->start_ms, b = in->end_ms;
+        /* Without trustworthy endpoints there is no safe overlap test. Keep
+           the measured total, but deliberately omit daily attribution. */
+        if (a < MIN_HISTORY_MS || b<=a || b>MAX_HISTORY_MS) continue;
+        int64_t span = b - a;
+        size_t cap = h->n_sessions * 2 + 2, n = 2;
+        int64_t *bounds = (int64_t *)malloc(cap * sizeof(*bounds));
+        if (!bounds) continue;
+        bounds[0] = a; bounds[1] = b;
+        for (size_t j = 0; j < h->n_sessions; ++j) {
+            const activity_session_rec_t *old = &h->sessions[j];
+            if (old->start_ms >= MIN_HISTORY_MS && old->end_ms >= old->start_ms &&
+                old->end_ms <= MAX_HISTORY_MS && old->end_ms > a && old->start_ms < b) {
+                bounds[n++] = old->start_ms > a ? old->start_ms : a;
+                bounds[n++] = old->end_ms < b ? old->end_ms : b;
+            }
+        }
+        for (size_t x = 1; x < n; ++x) {
+            int64_t v = bounds[x]; size_t y = x;
+            while (y && bounds[y-1] > v) { bounds[y] = bounds[y-1]; --y; }
+            bounds[y] = v;
+        }
+        for (size_t j = 0; j + 1 < n; ++j) {
+            int64_t left = bounds[j], right = bounds[j+1];
+            if (right <= left) continue;
+            int covered = 0;
+            for (size_t k = 0; k < h->n_sessions; ++k) {
+                const activity_session_rec_t *old = &h->sessions[k];
+                if (old->start_ms <= left && old->end_ms >= right) { covered = 1; break; }
+            }
+            if (!covered) {
+                int part = (int)(((int64_t)sec*(right-a))/span - ((int64_t)sec*(left-a))/span);
+                if (part > 0) add_clock_segment(h, left, right, part);
+            }
+        }
+        free(bounds);
+    }
+    if (h->n_sessions>1) qsort(h->sessions,h->n_sessions,sizeof(*h->sessions),cmp_session_desc);
+    if (h->n_days>1) qsort(h->days,h->n_days,sizeof(*h->days),cmp_day_asc);
+}
+
 void activity_history_free(activity_history_t *histories, size_t count) {
     if (!histories) return;
     for (size_t i = 0; i < count; i++) {
@@ -458,6 +542,13 @@ const char *activity_read_all(const char *uri, uint32_t uid, activity_title_t *t
             }
             if (histories) {
                 record_session_history(&histories[s->title], s, seconds);
+            }
+            activity_title_t *title = &titles[s->title];
+            if (s->precise_end && s->end >= MIN_HISTORY_MS && s->end <= MAX_HISTORY_MS) {
+                if (title->latest_log_end_ms >= 0 && s->end > title->latest_log_end_ms)
+                    title->latest_log_end_ms = s->end;
+            } else {
+                title->latest_log_end_ms = -1;
             }
         }
     }

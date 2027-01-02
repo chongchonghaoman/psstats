@@ -173,7 +173,7 @@ with tempfile.TemporaryDirectory() as tmp, HTTPServer(("127.0.0.1",0),Receiver) 
         if len(sys.argv)>2:
             Path(sys.argv[2]).write_text(json.dumps([{"owner":"A" if k==A else "B","path":p,"body":d} for k,p,d in wire]))
         print("PASS restart without offline credit, rotating logs, independent account diagnostics and automatic sync")
-        ledger=lambda uid: devices/f"playclock-{uid:08x}-{hashlib.sha256(tokens[uid][5:37].encode()).hexdigest()}.v3"
+        ledger=lambda uid: devices/f"playclock-{uid:08x}-{hashlib.sha256(tokens[uid][5:37].encode()).hexdigest()}.v4"
         # The previous process exited with Alice's game still in foreground.
         # Bob's own ledger exists, but that cannot transfer Alice's process.
         user(B);launch("0x07000000")
@@ -222,6 +222,20 @@ with tempfile.TemporaryDirectory() as tmp, HTTPServer(("127.0.0.1",0),Receiver) 
             print("PASS",fw,"null / zero / no native field; 5s timed, 616s log, native preserved if available")
         if len(sys.argv)>3:
             Path(sys.argv[3]).write_text(json.dumps([d for _,_,d in wire[high_start:]]))
+        # A v0.3.4 ledger keeps its stream ID and observation watermark on upgrade.
+        ledger(A).unlink()
+        v3=ledger(A).with_suffix(".v3")
+        owner=hashlib.sha256(tokens[A][5:37].encode()).digest()
+        body=struct.pack("<4I32s32s",3,A,1,1,owner,b"v"*32)
+        body+=struct.pack("<16sqqqiiqIIq",GAME.encode(),42000,642000,642000,100,1,0,2,0,0)
+        original=body+hashlib.sha256(body).digest()
+        v3.write_bytes(original)
+        launch("0x04030000")
+        check(A,642,616,None)
+        stop()
+        assert v3.read_bytes()==original and ledger(A).read_bytes()[48:80]==b"v"*32
+        v3.unlink()
+        print("PASS v0.3.4 ledger preserves observed seconds, owner and stream, original untouched")
         # Migrate a byte-compatible RC5 file and keep the original unchanged.
         ledger(A).unlink()
         old=devices/f"playclock-{A:08x}.v1"

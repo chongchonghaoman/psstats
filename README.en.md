@@ -21,7 +21,7 @@
 
 <p>
   <a href="https://ps.metrolabs.mobi"><img src="https://img.shields.io/badge/PWA-ps.metrolabs.mobi-0A84FF?style=flat-square" alt="Live PWA"></a>
-  <a href="https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.4"><img src="https://img.shields.io/badge/PS5_ELF-v0.3.4-1C2430?style=flat-square" alt="PS5 ELF v0.3.4"></a>
+  <a href="https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5"><img src="https://img.shields.io/badge/PS5_ELF-v0.3.5-1C2430?style=flat-square" alt="PS5 ELF v0.3.5"></a>
   <img src="https://img.shields.io/badge/Themes-Light_%C2%B7_Dark_%C2%B7_PS_App-334155?style=flat-square" alt="3 Themes">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License"></a>
 </p>
@@ -38,11 +38,19 @@
 
 ---
 
-## v0.3.4
+## v0.3.5 · Offline playtime and smarter saves
 
-[Download PS5 ELF (v0.3.4)](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.4/psstats-connect.elf) · [Release & Checksums](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.4) · [Repo copy](./server/downloads/psstats-connect.elf)
+[Download PS5 ELF (v0.3.5)](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/psstats-connect.elf) · [Release notes and checksums](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5) · [Repository copy](./server/downloads/psstats-connect.elf) · [Build and test](./tv_app/BUILD.md)
+
+If your console does not report playtime, keep PSStats Connect running while you play. It tracks confirmed foreground time, saves it locally while offline and syncs when you reconnect. Reliable console playtime still takes priority.
+
+- **Count each interval once.** The client checks for overlap when the console catches up, logs arrive late or an upload is retried. It pauses if it cannot confirm the player, title or foreground state. Trophies alone cannot reconstruct past playtime.
+- **Reduce writes.** The independent timer normally saves in the background every 10 seconds. Opening the system menu, switching games or closing a game triggers an earlier save. Large records normally need only the changed blocks written.
+- **Keep the final seconds.** A normal shutdown waits for pending saves. Abrupt power loss can discard unsaved time, especially when slow storage lengthens the save interval.
 
 Stop the old client, **replace only `psstats-connect.elf` and keep the entire `/data/ps5stats/` directory**. Use the same local PS5 user and PSStats account to keep your pairing and playtime records.
+
+### [v0.3.4 release notes](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.4)
 
 - **PS5 trophies.** PSStats reads both known `TROPHY.UCP` header layouts and nested localized game titles. When a binding is missing, it links a game and a trophy set only if the name is unique on both sides. Ambiguous editions stay separate.
 - **Cover art.** The game’s own icon takes priority. When it is missing, PSStats checks the trophy archive for a default or localized icon. After a rescan, the TV and the next upload use the updated binding.
@@ -85,7 +93,7 @@ From TV QR pairing and phone confirmation to outer-card trophy rows and live the
 ### 1. Three Ways to Connect
 
 1. **TV QR / Code Pairing (Recommended)**
-   - Launch `psstats-connect.elf` on your PS5. The website, `server/downloads/`, and the GitHub Release above all serve the same `v0.3.4` binary.
+   - Launch `psstats-connect.elf` on your PS5 and confirm that the TV reports v0.3.5. The website, `server/downloads/` and the GitHub release above provide the same file.
    - Your TV displays a QR code and an 8-character pairing code (`10`-minute TTL) pointing to `https://ps.metrolabs.mobi/#/connect/<CODE>`.
    - Scan with your phone or enter the code under **Connect & Import**, confirm binding, and the console immediately pushes your game list, trophies, and missing covers.
 
@@ -186,11 +194,11 @@ The build uses the [PS5 Payload SDK](https://github.com/ps5-payload-dev/sdk) (`P
 # Run host unit tests
 make -C tv_app host-test
 
-# Cross-compile PS5 ELF (writes out/psstats-v0.3.4.elf + .sha256)
+# Cross-compile PS5 ELF (writes out/psstats-v0.3.5.elf + .sha256)
 make -C tv_app
 
 # Verify built ELF output
-(cd tv_app && sha256sum -c ../out/psstats-v0.3.4.elf.sha256)
+(cd tv_app && sha256sum -c ../out/psstats-v0.3.5.elf.sha256)
 ```
 
 </details>

@@ -91,12 +91,25 @@ fi
     "$TV_DIR/tests/clock_policy.c" "$TV_DIR/src/tv_common.c" $BEARSSL_OBJS -o "$TMP_DIR/clock-policy"
 PS5STATS_ROOT="$TMP_DIR/policy" "$TMP_DIR/clock-policy"
 PS5STATS_ROOT="$TMP_DIR/policy" "$TMP_DIR/clock-policy" restart
+"$HOST_CC" -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -O2 -DHOST_TEST -pthread \
+    -I"$TV_DIR/src" -I"$REPO_DIR/payload/src" -I"$REPO_DIR/survey/external/bearssl/inc" \
+    "$TV_DIR/tests/clock_writer.c" "$TV_DIR/src/tv_common.c" $BEARSSL_OBJS -Wl,--wrap=fsync -o "$TMP_DIR/clock-writer"
+PS5STATS_ROOT="$TMP_DIR/writer" "$TMP_DIR/clock-writer"
+if [ -n "${TV_WRITER_OUTPUT:-}" ]; then
+    cp "$TMP_DIR/clock-writer" "$TV_WRITER_OUTPUT"
+fi
 "$HOST_CC" -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -Wframe-larger-than=24576 -O2 -DHOST_TEST -pthread \
     -I"$TV_DIR/src" -I"$REPO_DIR/payload/src" -I"$REPO_DIR/survey/external/bearssl/inc" \
     -I"$REPO_DIR/survey/external/sqlite" -I"$REPO_DIR/companion/vendor/cjson" \
     "$TV_DIR/tests/trophy_ps4_unit.c" "$TV_DIR/src/trophy_ps4.c" "$TV_DIR/src/tv_common.c" "$TV_DIR/src/tv_db.c" \
     "$TMP_DIR/obj/cJSON.o" "$TMP_DIR/obj/sqlite3.o" $BEARSSL_OBJS -o "$TMP_DIR/trophy-ps4-unit"
 "$TMP_DIR/trophy-ps4-unit" "$TV_DIR/tests/fixtures/trptitle_ps4.dat"
+"$HOST_CC" -std=c11 -D_DEFAULT_SOURCE -ffunction-sections -fdata-sections -Wl,--gc-sections -O2 \
+    -I"$TV_DIR/src" -I"$REPO_DIR/payload/src" -I"$REPO_DIR/survey/external/sqlite" \
+    -I"$REPO_DIR/survey/external/bearssl/inc" -I"$REPO_DIR/companion/vendor/cjson" \
+    "$TV_DIR/tests/activity_merge_clock.c" "$TV_DIR/src/activity_time.c" \
+    -o "$TMP_DIR/activity-merge-clock"
+"$TMP_DIR/activity-merge-clock"
 python3 "$TV_DIR/tests/activity_time.py" "$TMP_DIR/tv-host"
 python3 "$TV_DIR/tests/time_fields.py" "$TMP_DIR/tv-host"
 python3 "$TV_DIR/tests/play_clock.py" "$TMP_DIR/tv-host"
