@@ -7,7 +7,7 @@
 #include <time.h>
 #include <pthread.h>
 static time_t seconds, wall=1000000;
-static unsigned hits, offline, settings;
+static unsigned hits, offline, settings, implicit, probes;
 static int test_clock(clockid_t id, struct timespec *t) {
     t->tv_nsec=0;
     t->tv_sec=id==CLOCK_MONOTONIC ? seconds : wall;
@@ -42,22 +42,31 @@ int update_manifest_verify(const void *data,size_t len,update_manifest_t *m) {
 }
 int update_version_code(const char *s){(void)s;assert(0);return -1;}
 void tv_notify(const char *s){(void)s;assert(0);}
-int play_clock_health(void){assert(0);return 0;}
+int play_clock_health(void){assert(implicit);return 0;}
+int update_default_eligible(unsigned gen,uint32_t fw) {
+    assert(implicit && !gen && fw==0x04030000 && seconds==15 && !probes);
+    probes++;
+    return 1;
+}
 const char *update_install(unsigned g,const update_manifest_t *m,const void *s,size_t n) {
     (void)g;(void)m;(void)s;(void)n;assert(0);return NULL;
 }
-int update_read_setting(char *out,size_t cap){(void)out;(void)cap;return -1;}
+int update_read_setting(char *out,size_t cap){(void)out;(void)cap;return implicit?1:-1;}
 int update_write_setting(const char *s){assert(!strcmp(s,"notify"));settings++;return 0;}
 int main(int argc,char **argv) {
-    (void)argv;
-    offline=argc>1;
+    offline=argc>1 && !strcmp(argv[1],"offline");
+    implicit=argc>2 && !strcmp(argv[2],"default");
     tv_runtime_t rt={0};
+    rt.fw_version=0x04030000;
     update_init(&rt);
-    assert(!update_mode("off") && settings==0);
-    assert(update_mode("unknown")==-1 && settings==0);
-    assert(!update_mode("notify") && !update_mode("notify") && settings==1);
+    if (!implicit) {
+        assert(!update_mode("off") && settings==0);
+        assert(update_mode("unknown")==-1 && settings==0);
+        assert(!update_mode("notify") && !update_mode("notify") && settings==1);
+    }
     update_thread(NULL);
     assert(hits==3);
+    if (implicit) assert(probes==1 && mode==AUTO && settings==0);
     printf("PASS %s, elapsed simulated seconds %lld, settings writes %u\n",
            offline?"offline backoff":"daily schedule",(long long)seconds,settings);
     return 0;

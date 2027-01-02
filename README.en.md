@@ -38,7 +38,7 @@
 
 ---
 
-## v0.3.5 · Optional automatic updates and offline playtime
+## v0.3.5 · Automatic updates and offline playtime
 
 [Download ZIP with signed manifest](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/PSStats-v0.3.5.zip) · [Download PS5 ELF (v0.3.5)](https://github.com/chongchonghaoman/psstats/releases/download/v0.3.5/psstats-connect.elf) · [Release notes and checksums](https://github.com/chongchonghaoman/psstats/releases/tag/v0.3.5) · [Repository copy](./server/downloads/psstats-connect.elf) · [Build and test](./tv_app/BUILD.md)
 
@@ -48,7 +48,7 @@ If your console does not report playtime, keep PSStats Connect running while you
 - **Reduce writes.** The independent timer normally saves in the background every 10 seconds. Opening the system menu, switching games or closing a game triggers an earlier save. Large records normally need only the changed blocks written.
 - **Keep the final seconds.** A normal shutdown waits for pending saves. Abrupt power loss can discard unsaved time, especially when slow storage lengthens the save interval.
 
-**Build 30501** adds optional signed updates. Even earlier v0.3.5 clients need one manual upgrade. Stop the old client, back up the ELF and keep the entire `/data/ps5stats/` directory. If you already run `/data/ps5_autoloader/psstats-connect.elf`, install both the ELF and its matching `psstats-connect.elf.manifest` from the ZIP there. Keep the names unchanged. Confirm automatic updates on the console in update settings. The default is Off. For USB, PC transfers, manager imports or other paths, use Off or Notify only and continue updating manually.
+**Build 30503** enables automatic updates by default for verified internal installations with compatible firmware. A saved Off, Notify only or Automatic setting takes priority. For a manual upgrade, stop the client, back up the ELF, keep the entire `/data/ps5stats/` directory and install both `psstats-connect.elf` and `psstats-connect.elf.manifest` in your existing `/data/ps5_autoloader/` directory. Without a verified pair the default is Notify only. The client only checks this internal location, even if launched elsewhere. For USB, PC transfers or manager imports, use manual updates. You can turn checks off on the console.
 
 The client checks daily while running, pauses between chunks during tracked play, verifies the signature and digest and keeps a backup. Updates apply on the next normal launch. The ZIP includes manual recovery instructions.
 

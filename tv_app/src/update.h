@@ -13,11 +13,14 @@ int update_status(char *out, size_t size, int local);
 /* Internal installer contract. Check for opt-out between ranges and serialize
    the final rename against mode changes; never take the play-clock lock here. */
 int update_continue(unsigned generation);
+int update_idle(unsigned generation, const char *phase);
+int update_default_eligible(unsigned generation, uint32_t firmware);
 int update_begin_commit(unsigned generation);
 void update_end_commit(int installed);
 const char *update_install(unsigned generation, const update_manifest_t *target,
                            const void *signed_text, size_t length);
 int update_write_setting(const char *contents);
+/* 0 = present, 1 = genuinely absent, -1 = unsafe, invalid or unreadable. */
 int update_read_setting(char *contents, size_t cap);
 #endif
 

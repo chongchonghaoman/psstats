@@ -101,18 +101,23 @@ int update_write_setting(const char *contents) {
 }
 int update_read_setting(char *contents, size_t cap) {
     if (!directory_ok("/data") || !directory_ok(PSSTATS_TV_DATA_DIR)) return -1;
+    char buf[MAX_PATH_BYTES];
+    struct stat st;
+    if (lstat(mapped(PREF,buf),&st)) return errno==ENOENT ? 1 : -1;
+    if (!S_ISREG(st.st_mode) || st.st_nlink!=1) return -1;
     int n=small_file(PREF,contents,cap);
     return n>0 && (size_t)n==strlen(contents)?0:-1;
 }
 
-static int check_file(int fd, const update_manifest_t *m, uint8_t *buf, int backup, unsigned gen) {
+static int check_file(int fd, const update_manifest_t *m, uint8_t *buf, int backup, unsigned gen,
+                      const char *phase) {
     struct stat st;
     if (fstat(fd,&st) || st.st_size!=(off_t)m->size) return -1;
     br_sha256_context sc;
     br_sha256_init(&sc);
     size_t left=m->size;
     while (left) {
-        if (!update_continue(gen)) return -1;
+        if (!update_idle(gen,phase)) return -1;
         ssize_t n=read(fd,buf,left<BLOCK?left:BLOCK);
         if (n<0 && errno==EINTR) continue;
         if (n<=0) return -1;
@@ -146,6 +151,28 @@ static int same_file(const char *logical, const struct stat *before) {
         now.st_nlink==1;
 }
 
+/* Provisioning is defined by the authenticated internal pair. The runtime
+   does not supply a reliable origin for an ELF sent by another loader.
+   Do not create a preference or repair files when deciding the default. */
+int update_default_eligible(unsigned gen, uint32_t fw) {
+    if (!fw || !directory_ok("/data") || !directory_ok(DIRECTORY)) return 0;
+    char local[2049];
+    update_manifest_t old;
+    int pending=0;
+    if (installation(local,sizeof(local),&old,&pending)<0 ||
+        (old.min_fw && fw<old.min_fw) || (old.max_fw && fw>old.max_fw)) return 0;
+    if (!update_idle(gen,"checking")) return 0;
+    int current=open_regular(APP);
+    if (current<0) return 0;
+    struct stat original;
+    uint8_t *chunk=malloc(BLOCK);
+    int ok=chunk && !fstat(current,&original) &&
+        !check_file(current,&old,chunk,-1,gen,"checking") && same_file(APP,&original);
+    free(chunk);
+    close(current);
+    return ok;
+}
+
 const char *update_install(unsigned gen, const update_manifest_t *target,
                            const void *signed_text, size_t length) {
     if (!directory_ok("/data") || !directory_ok(DIRECTORY)) return "unsupported";
@@ -161,7 +188,7 @@ const char *update_install(unsigned gen, const update_manifest_t *target,
     struct stat original,staged;
     int fd=-1,partial=0,copy=0;
     if (!chunk) { state="storage"; goto done; }
-    if (fstat(current,&original) || check_file(current,&old,chunk,-1,gen)) goto done;
+    if (fstat(current,&original) || check_file(current,&old,chunk,-1,gen,"checking")) goto done;
     state="storage";
     /* Recover if power was lost between the executable and receipt renames. */
     if (pending && move_file(APP ".pending",APP ".manifest")) goto done;
@@ -189,7 +216,7 @@ const char *update_install(unsigned gen, const update_manifest_t *target,
     if (failed) goto done;
     fd=open_regular(APP ".part");
     if (fd<0) goto done;
-    if (fstat(fd,&staged) || check_file(fd,target,chunk,-1,gen)) { state="invalid"; goto done; }
+    if (fstat(fd,&staged) || check_file(fd,target,chunk,-1,gen,"checking")) { state="invalid"; goto done; }
     close(fd); fd=-1;
 
     /* Only after verifying the on-disk download, back up the authenticated
@@ -198,7 +225,7 @@ const char *update_install(unsigned gen, const update_manifest_t *target,
     fd=create_temp(APP ".previous.tmp");
     if (fd<0) goto done;
     copy=1;
-    failed=check_file(current,&old,chunk,fd,gen);
+    failed=check_file(current,&old,chunk,fd,gen,"checking");
     if (finish(fd) || failed) { fd=-1; goto done; }
     fd=-1;
     if (move_file(APP ".previous.tmp",APP ".previous")) goto done;
